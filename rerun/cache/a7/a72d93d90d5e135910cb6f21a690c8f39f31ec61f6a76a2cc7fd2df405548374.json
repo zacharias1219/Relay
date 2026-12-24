@@ -1,0 +1,27 @@
+{
+ "key": "a72d93d90d5e135910cb6f21a690c8f39f31ec61f6a76a2cc7fd2df405548374",
+ "created_at": "2026-12-24T18:36:36.460+00:00",
+ "request": {
+  "backend": "groq-large",
+  "model_id": "openai/gpt-oss-120b",
+  "params": {
+   "max_tokens": 3072,
+   "temperature": 0.0,
+   "extra": {
+    "reasoning_effort": "low"
+   }
+  },
+  "prompt": "Fix the bug in this Python function.\n\nCode:\n```python\ndef triangle_area(a, h):\n    return a * h / 0.5\n```\n\nTest output:\n```\nTraceback (most recent call last):\n  File \"solution.py\", line 25, in <module>\n    check(triangle_area)\n    ~~~~~^^^^^^^^^^^^^^^\n  File \"solution.py\", line 21, in check\n    assert triangle_area(5, 3) == 7.5\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n```\n\nDiagnosis: The function divides by 0.5 instead of multiplying by 0.5, effectively computing 2 × a × h rather than the triangle area ½ × a × h. This arithmetic error makes the result twice as large as expected, causing the assertion to fail. The correct formula should use multiplication by 0.5 (or division by 2).\n\nReturn the complete corrected function, with any imports it needs, in a single ```python code block. No explanation."
+ },
+ "response": {
+  "text": "```python\ndef triangle_area(a, h):\n    return a * h * 0.5\n```",
+  "prompt_tokens": 292,
+  "completion_tokens": 38,
+  "ttft_ms": 354.20139899997594,
+  "total_ms": 395.9922480000273,
+  "tokens_estimated": false,
+  "queue_wait_ms": 12089.2,
+  "finish_reason": "stop",
+  "reasoning_tokens": 7
+ }
+}

@@ -8,6 +8,7 @@ inlined in the page.
 
 from __future__ import annotations
 
+import math
 from html import escape
 from pathlib import Path
 
@@ -40,18 +41,14 @@ def _svg(w: int, h: int, body: str, label: str) -> str:
 
 
 def _ticks(lo: float, hi: float, n: int = 5) -> list[float]:
+    """Round tick values covering [lo, hi]: the last tick is never below hi, so no mark is cut off."""
     if hi <= lo:
         hi = lo + 1
-    import math
     raw = (hi - lo) / n
     mag = 10 ** math.floor(math.log10(raw))
-    step = min((m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw), default=raw)
-    start = math.floor(lo / step) * step
-    out, v = [], start
-    while v <= hi + step * 1e-9:
-        out.append(round(v, 12))
-        v += step
-    return out
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw * (1 - 1e-9))
+    first, last = math.floor(lo / step + 1e-9), math.ceil(hi / step - 1e-9)
+    return [round(i * step, 12) for i in range(first, last + 1)]
 
 
 def pass_vs_cost(policies: list[dict]) -> str:

@@ -1,0 +1,10 @@
+# Staging area for the clean rerun of P0, P1 and P2 (scripts/repair_encoding.py).
+extends: config.yaml
+
+paths:
+  traces_dir: rerun/traces
+  cache_dir: rerun/cache
+  results_json: replay/rerun-results.json
+  tables_dir: rerun/results/tables
+  figures_dir: rerun/results/figures
+  repro_dir: build/rerun-repro

@@ -1,0 +1,27 @@
+{
+ "key": "1cbea3bc55ca468f70a2c4525e7bdaaf45f6883dd4b63ab5ec1bdc796213fd1f",
+ "created_at": "2026-12-24T18:33:56.068+00:00",
+ "request": {
+  "backend": "groq-small",
+  "model_id": "openai/gpt-oss-20b",
+  "params": {
+   "max_tokens": 3072,
+   "temperature": 0.0,
+   "extra": {
+    "reasoning_effort": "low"
+   }
+  },
+  "prompt": "Fix the bug in this Python function.\n\nCode:\n```python\ndef flip_case(string: str) -> str:\n    return string.lower()\n```\n\nTest output:\n```\nTraceback (most recent call last):\n  File \"solution.py\", line 25, in <module>\n    check(flip_case)\n    ~~~~~^^^^^^^^^^^\n  File \"solution.py\", line 22, in check\n    assert flip_case('Hello!') == 'hELLO!'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n```\n\nDiagnosis: The function always converts the entire string to lowercase, ignoring the requirement to flip each character’s case. It should toggle uppercase to lowercase and vice versa, not just lowercasing the whole string. This causes the test to fail when the input contains mixed‑case letters.\n\nReturn the complete corrected function, with any imports it needs, in a single ```python code block. No explanation."
+ },
+ "response": {
+  "text": "```python\ndef flip_case(string: str) -> str:\n    return string.swapcase()\n```\n",
+  "prompt_tokens": 260,
+  "completion_tokens": 50,
+  "ttft_ms": 259.38869099999806,
+  "total_ms": 306.20837699999015,
+  "tokens_estimated": false,
+  "queue_wait_ms": 0.0,
+  "finish_reason": "stop",
+  "reasoning_tokens": 20
+ }
+}

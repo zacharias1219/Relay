@@ -1,0 +1,27 @@
+{
+ "key": "dc878db0569ebd3d1aa48c23dc56c0716d5c252b1afa51510a13f91893a39eb4",
+ "created_at": "2026-12-24T18:36:17.316+00:00",
+ "request": {
+  "backend": "groq-large",
+  "model_id": "openai/gpt-oss-120b",
+  "params": {
+   "max_tokens": 3072,
+   "temperature": 0.0,
+   "extra": {
+    "reasoning_effort": "low"
+   }
+  },
+  "prompt": "Fix the bug in this Python function.\n\nCode:\n```python\nfrom typing import List\n\n\ndef filter_by_prefix(strings: List[str], prefix: str) -> List[str]:\n    return [x for x in strings if x.endswith(prefix)]\n```\n\nTest output:\n```\nTraceback (most recent call last):\n  File \"solution.py\", line 27, in <module>\n    check(filter_by_prefix)\n    ~~~~~^^^^^^^^^^^^^^^^^^\n  File \"solution.py\", line 25, in check\n    assert filter_by_prefix(['xxx', 'asd', 'xxy', 'john doe', 'xxxAAA', 'xxx'], 'xxx') == ['xxx', 'xxxAAA', 'xxx']\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n```\n\nDiagnosis: The function checks `x.endswith(prefix)` instead of checking whether each string **starts** with the given prefix. Consequently it returns strings that end with “xxx” rather than those that begin with it, causing the test to fail. The logic should use a “starts with” condition.\n\nReturn the complete corrected function, with any imports it needs, in a single ```python code block. No explanation."
+ },
+ "response": {
+  "text": "```python\nfrom typing import List\n\n\ndef filter_by_prefix(strings: List[str], prefix: str) -> List[str]:\n    return [x for x in strings if x.startswith(prefix)]\n```",
+  "prompt_tokens": 318,
+  "completion_tokens": 58,
+  "ttft_ms": 452.32703299996047,
+  "total_ms": 513.031787999978,
+  "tokens_estimated": false,
+  "queue_wait_ms": 6185.1,
+  "finish_reason": "stop",
+  "reasoning_tokens": 10
+ }
+}

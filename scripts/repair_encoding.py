@@ -5,15 +5,18 @@ such as a narrow no-break space reached the traces as mojibake, and garbled
 diagnoses were pasted into later patch prompts. The damage is lossless:
 `text.encode("latin-1").decode("utf-8")` restores the model's exact reply.
 
-This script
-  1. archives the affected runs, with every cache entry they used, unchanged,
-     under archive/<date>-encoding-bug/ (they still replay from there);
-  2. repairs the diagnose replies in the main cache, marking each one, so a
-     rerun starts from exactly what the models said, with no new diagnose call;
-  3. drops cached patch calls whose prompt contained mojibake.
+The published run stays untouched until its replacement is complete:
 
-After it, `python -m relay run --policy P0` (then P1, P2) makes only the patch
-calls whose prompts change. Run with --dry-run to see the counts first.
+  stage    build rerun/cache from the affected runs' cache: diagnose replies are
+           repaired (and marked), patch calls whose prompt was garbled are left
+           out. Then `python -m relay --config config.rerun.yaml run --policy P0`
+           (P1, P2) makes only the patch calls whose prompts change.
+  finish   once every staged run is complete, archive the affected runs and
+           their cache entries, unchanged, under archive/, and move the staged
+           runs and cache into place.
+
+    python -m scripts.repair_encoding stage
+    python -m scripts.repair_encoding finish
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import json
 import shutil
 from pathlib import Path
 
+from analysis.data import load_runs
 from relay.cache import Cache
 from relay.config import Config
 from relay.trace import read_traces, sha256_text
@@ -38,53 +42,65 @@ def repaired(text: str) -> str | None:
         return None
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--runs", nargs="+", default=["r001", "r002", "r003"])
-    ap.add_argument("--archive", default="archive/2026-11-12-encoding-bug")
-    ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args(argv)
-    cfg = Config.load(args.config)
-    traces, archive = cfg.path("traces_dir"), cfg.root / args.archive
-    cache = Cache(cfg.path("cache_dir"))
-    entries = list(cache.iter_entries())
+AFFECTED = ("r001", "r002", "r003")
+ARCHIVE = "archive/2026-11-12-encoding-bug"
 
-    used: set[tuple[str, str]] = set()
-    for run in args.runs:
-        for r in read_traces(traces / f"{run}.jsonl"):
-            if r["record"] == "call":
-                used.add((r["model_id"], r["prompt_hash"]))
 
-    archived, fixed, dropped = [], [], []
-    for e in entries:
-        if (e["request"]["model_id"], sha256_text(e["request"]["prompt"])) not in used:
-            continue
-        archived.append(e)
+def used_entries(cache: Cache, traces: Path) -> list[dict]:
+    used = {(r["model_id"], r["prompt_hash"]) for run in AFFECTED
+            for r in read_traces(traces / f"{run}.jsonl") if r["record"] == "call"}
+    return [e for e in cache.iter_entries()
+            if (e["request"]["model_id"], sha256_text(e["request"]["prompt"])) in used]
+
+
+def stage(cfg: Config, rerun: Config) -> None:
+    kept = fixed = dropped = 0
+    target = Cache(rerun.path("cache_dir"))
+    for e in used_entries(Cache(cfg.path("cache_dir")), cfg.path("traces_dir")):
         if repaired(e["request"]["prompt"]) is not None:
-            dropped.append(e)
-        elif repaired(e["response"]["text"]) is not None:
-            fixed.append(e)
-    print(f"{len(archived)} cache entries used by {', '.join(args.runs)}: "
-          f"{len(fixed)} replies to repair, {len(dropped)} calls with garbled prompts to drop")
-    if args.dry_run:
-        return 0
+            dropped += 1
+            continue
+        text = repaired(e["response"]["text"])
+        if text is not None:
+            e["response"]["text"] = text
+            e["repaired"] = "reply re-decoded from latin-1 to utf-8; see scripts/repair_encoding.py"
+            fixed += 1
+        else:
+            kept += 1
+        dst = target.path(e["key"])
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(json.dumps(e, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"staged {rerun.path('cache_dir')}: {kept} replies kept, {fixed} repaired; "
+          f"{dropped} calls with garbled prompts left out, to be made again")
 
-    for e in archived:
+
+def finish(cfg: Config, rerun: Config) -> None:
+    runs = load_runs(rerun.path("traces_dir"))
+    if {r.policy for r in runs if r.complete} != {"P0", "P1", "P2"}:
+        raise SystemExit("not finished: " + ", ".join(f"{r.run_id} {r.policy} {len(r.tasks)} tasks" for r in runs))
+    archive, cache = cfg.root / ARCHIVE, Cache(cfg.path("cache_dir"))
+    for e in used_entries(cache, cfg.path("traces_dir")):
         src = cache.path(e["key"])
         dst = archive / "cache" / src.relative_to(cache.root)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        shutil.move(src, dst)
     (archive / "traces").mkdir(parents=True, exist_ok=True)
-    for run in args.runs:
-        shutil.move(traces / f"{run}.jsonl", archive / "traces" / f"{run}.jsonl")
-    for e in fixed:
-        e["response"]["text"] = repaired(e["response"]["text"])
-        e["repaired"] = "reply re-decoded from latin-1 to utf-8; see scripts/repair_encoding.py"
-        cache.path(e["key"]).write_text(json.dumps(e, ensure_ascii=False, indent=1), encoding="utf-8")
-    for e in dropped:
-        cache.path(e["key"]).unlink()
-    print(f"archived to {archive}")
+    for run in AFFECTED:
+        shutil.move(cfg.path("traces_dir") / f"{run}.jsonl", archive / "traces" / f"{run}.jsonl")
+    for r in runs:
+        shutil.move(r.path, cfg.path("traces_dir") / r.path.name)
+    shutil.copytree(rerun.path("cache_dir"), cache.root, dirs_exist_ok=True)
+    shutil.rmtree(rerun.path("cache_dir").parent)
+    print(f"archived {', '.join(AFFECTED)} to {archive}; {', '.join(r.run_id for r in runs)} are now the primary runs")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("step", choices=["stage", "finish"])
+    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--rerun-config", default="config.rerun.yaml")
+    args = ap.parse_args(argv)
+    {"stage": stage, "finish": finish}[args.step](Config.load(args.config), Config.load(args.rerun_config))
     return 0
 
 

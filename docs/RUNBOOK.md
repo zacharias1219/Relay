@@ -79,18 +79,19 @@ known-good one passes, and the network is blocked). On Windows use WSL or set
 ## M3 (weekend 2 and after): all policies, all 40 tasks
 
 Runs resume where they stopped. When a model's daily budget runs out the
-runner stops cleanly and prints the resume command; run it again the next day.
+runner stops cleanly and prints the resume command; run it again later.
 
 ```bash
 make run-all
 ```
 
-Rough budget: the GPT-OSS models spend extra completion tokens on reasoning,
-so expect more than the spec's 3,000 to 4,000 tokens per task; check the first
-day's usage in `state/usage-<date>.json` and adjust. At 4,000 tokens per task, a 200,000-token daily
-limit covers about 50 task runs per model per day. Because limits are per
-model, P1 and P3 mostly draw on the small model's budget and P0/P2 on the
-large model's, so the policies can share a day.
+Rough budget: requests are the tight limit, not tokens. In the first live run
+P0 made 91 calls to the 120B at about 490 tokens each, P1 made 89 to the 20B,
+and P2 made 48 to the 120B and reused P1's 40 diagnoses. At Groq's free-tier
+limit of 100 requests a day per model (December 2026), plan on two days. The
+quota refills continuously, about one request every 14 minutes, so a stopped
+run can continue after a few hours. Limits are per model, so P1 can share a
+day with P0 or P2.
 
 Exit test: every policy has 40 complete tasks (`make analyze` shows 40/40 for
 each run on the Reproduce table).
@@ -133,5 +134,5 @@ Open http://localhost:8000/replay/ and read every section.
 make check-page
 ```
 
-Exit test: `check-page` prints PASS: every number on the page exists in
-`replay/results.json`.
+Exit test: `check-page` prints PASS: every results-table cell matches its field
+in `replay/results.json`, and every other number on the page exists there.

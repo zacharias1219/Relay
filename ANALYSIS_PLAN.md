@@ -83,3 +83,17 @@ it had made every call it needed.
 - 2026-11-12: first live run complete for P0-P3 (see RESULTS.md). The eight
   overfit-probe candidates were reviewed by Claude and dismissed with
   reasons in analysis/annotations.yaml; a human should confirm.
+- 2026-12-24: a full review found problems in the first run and its tooling.
+  - Groq replies had been decoded as Latin-1. 61 of 289 stored replies were
+    garbled, and garbled diagnoses reached 45 of P0's 91 calls (21 of 89 for
+    P1, 22 of 88 for P2, none for P3). Fixed. P0, P1 and P2 are being rerun:
+    diagnoses are repaired exactly (all 61 repaired replies account for every
+    billed token), and only patch calls whose prompt changes are made again.
+  - A patch that exited before its tests ran would have counted as a pass. The
+    verifier now requires proof that the tests finished. Every stored patch was
+    judged again under the new rule, and no verdict changed.
+  - Costs are now computed from token counts at one dated price list for every
+    run, instead of the price stored with each call, because Groq's prices
+    changed on about 2026-12-01. The November figures are unchanged.
+  - The noise runs were not made. They need about 490 Groq requests, 284
+    of them on the 120B: three days at the current 100 a day per model.

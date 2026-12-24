@@ -25,7 +25,8 @@ notices:
       prompts: 45 of P0's 91 calls were affected, against 21 of 89 for P1, 22 of 88 for P2 and none of P3's 56.
       No stored verdict is wrong (every garbled patch was repaired and re-tested, with the same result), but the
       baseline had the most damaged prompts, so differences from P0 in this run may partly reflect the bug.
-      The bug is fixed. A clean rerun of P0, P1 and P2 is prepared in scripts/repair_encoding.py.
+      The bug is fixed. In a clean rerun, P1 and P2 are complete and solve 38 tasks each, as here; P0 is in
+      progress.
 
 failure_reasons:
   HumanEvalFix/63: >-

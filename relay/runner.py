@@ -278,8 +278,8 @@ def run_policy(config: Config, policy_id: str, tasks: dict[str, dict], run_id: s
         try:
             out = run_task(ctx, tasks[tid])
         except DailyBudgetExhausted as e:
-            ctx.say(f"[{ctx.run_id}] stopping: {e}\n  Resume tomorrow with: python -m relay run "
-                    f"--policy {ctx.policy.id} --run-id {ctx.run_id}")
+            ctx.say(f"[{ctx.run_id}] stopping: {e}\n  Resume when the quota has refilled: python -m relay "
+                    f"--config {Path(ctx.config['_path']).name} run --policy {ctx.policy.id} --run-id {ctx.run_id}")
             return {"run_id": ctx.run_id, "status": "budget_exhausted", "completed": len(done) + i - 1}
         solved += out.passed
         ctx.say(f"  [{i:>2}/{len(todo)}] {tid:<18} {'PASS' if out.passed else 'fail'}  "

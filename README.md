@@ -32,43 +32,41 @@ in the failure gallery as "hit max_tokens", not as a wrong fix.
 
 ## Status
 
-**First live run complete (2026-11-12).** All four policies ran on all 40
-tasks with GPT-OSS 20B and 120B on Groq and Qwen2.5-Coder-7B on llama.cpp.
-Findings, with caveats, are in [RESULTS.md](RESULTS.md); in short: every
-routed policy matched P0's pass rate (no detectable difference at n = 40) and
-was cheaper per solved task, and P3 was about a sixth of P0's cost but much
-slower, because its "local" model ran on a cloud CPU at 4 tokens/s.
-`make repro` rebuilds every number from the committed traces with zero API
-calls. To rerun P3 on a real laptop, follow [docs/RUNBOOK.md](docs/RUNBOOK.md).
+All four policies ran on all 40 tasks on 2026-11-12, with GPT-OSS 20B and 120B
+on Groq and Qwen2.5-Coder-7B on llama.cpp. In that run no routed policy's pass
+rate differed detectably from the all-large baseline (n = 40), and every one
+was cheaper per solved task. The cheapest, P3, cost about a sixth as much and
+was about 12 times slower, because its local model ran on a cloud CPU.
 
-What *is* in the repo is an offline **synthetic demo**: the same runner,
-cache, traces, sandbox, statistics and results page, driven by a deterministic
-simulator instead of real models (`config.demo.yaml`). It exists so the
-pipeline can be run and tested end to end without a key. Its numbers say
-nothing about any real model, and the page and every trace say so.
+The comparison with the baseline is provisional: a decoding bug, now fixed,
+damaged the baseline's prompts most, and a clean rerun is in progress. Read
+[RESULTS.md](RESULTS.md) before quoting anything.
 
 ## Quick start
+
+Python 3.10 or later on Linux, WSL or macOS. No API key needed.
 
 ```bash
 make setup
 ```
 
 ```bash
-make test
-```
-
-```bash
-make demo-repro
+make repro
 ```
 
 ```bash
 make serve
 ```
 
-Then open http://localhost:8000/replay/?results=demo-results.json for the
-demo page. `make demo-repro` replays the committed demo traces from the
-committed cache (zero API calls), checks each replayed call against its
-trace, re-runs every test in the sandbox, and rebuilds every table and figure.
+Then open http://localhost:8000/replay/. `make repro` replays every stored run
+from the cache with the network refused, checks each call against its trace
+(tokens, timings, hashes and test verdicts), re-runs every test in the sandbox
+and rebuilds every table and figure. `make test` runs the unit tests.
+
+`demo/` holds a synthetic run of the same pipeline on simulated models, for
+trying changes without a key: `make demo-repro`, then
+http://localhost:8000/replay/?results=demo-results.json. Its numbers say
+nothing about real models, and its page says so.
 
 ## How it works
 
@@ -105,7 +103,7 @@ relay/
   backends.py     adapters: Groq and llama.cpp (one streaming OpenAI-compatible client), offline simulator
   stages.py       diagnose, patch, verify, retry; prompts; code extraction
   policies.py     P0 to P3
-  sandbox.py      test runner: fresh process, temp dir, timeout, rlimits, no network (or Docker)
+  sandbox.py      test runner: fresh process, timeout, rlimits, own network, PID and /proc namespaces (or Docker)
   ratelimit.py    token buckets per model (RPM, TPM), reservations learned from observed usage,
                   persisted daily ledger (RPD, TPD), 429 retry-after
   cache.py        response cache keyed by sha256(model id, prompt, params); --replay mode
@@ -117,12 +115,14 @@ relay/
 evalkit/          bootstrap CI, ratio bootstrap, paired bootstrap, verdicts
 analysis/         results.json, tables, SVG figures, failure gallery, overfit probe, page checker
 replay/           static results page and race replay; reads results.json only
+results/          tables and figures built from the traces
 data/             HumanEvalFix Python split (MIT) and the frozen task sample
-traces/ cache/    real experiment traces and responses (empty until you run it)
+traces/ cache/    every call and reply of the live runs
 demo/             synthetic demo traces, cache, tables and figures
 config.yaml       model ids, prices, limits, seed: the only place model ids live
 config.demo.yaml  the same config with simulated backends
 ANALYSIS_PLAN.md  metrics, statistics and failure analysis, fixed before the first run
+RESULTS.md        findings and limits of the live run
 docs/RUNBOOK.md   step-by-step milestones M0 to M5 for the real experiment
 ```
 
@@ -135,13 +135,12 @@ One JSON line per model call or verify step, appended to `traces/<run_id>.jsonl`
  "task_run_uid":"30fd447d5eb6","policy":"P3","stage":"patch","attempt":1,"backend":"local-small",
  "backend_kind":"llamacpp","model_id":"qwen2.5-coder-7b-instruct-q4_k_m","temperature":0.0,"rep":0,
  "queue_wait_ms":0.0,"ttft_ms":310.0,"total_ms":2150.0,"prompt_tokens":612,"completion_tokens":140,
- "tokens_estimated":false,"cost_usd_list":0.0,"cache_hit":false,"output_hash":"ab12...","prompt_hash":"9f3c...",
+ "tokens_estimated":false,"cost_usd_list":0.0,"cache_hit":false,"finish_reason":"stop","reasoning_tokens":null,"output_hash":"ab12...","prompt_hash":"9f3c...",
  "verify":{"passed":false,"status":"failed","test_ms":48.0,"code_hash":"cf6b...","stderr_tail":"..."}}
 ```
 
 (values illustrative). Each run starts with a `run_meta` line (policy,
-temperature, task ids, model ids, prices, limits, host, sandbox, llama.cpp
-build) and each task ends with a `task_end` line. A `verify` line at attempt 0
+temperature, task ids, model ids, prices, limits, host and sandbox) and each task ends with a `task_end` line. A `verify` line at attempt 0
 records the buggy code's failing test run, which is the diagnose input.
 `queue_wait_ms` (time in our own rate limiter or honouring retry-after) is
 kept apart from `total_ms`, so latency can be reported with and without it.
@@ -150,9 +149,10 @@ kept apart from `total_ms`, so latency can be reported with and without it.
 
 - **Model ids live in `config.yaml` only** and are recorded in every trace line. Run `make models` before each batch: Groq retires and renames models.
 - **Temperature 0** for primary runs. Noise runs use `--temperature 0.2 --rep N`, which changes the cache key.
+- **Prices** are dated in `config.yaml`. The analysis charges every run at one price list, so `make analyze` after a price change updates every cost, and `pricing.scenarios` adds other price lists side by side.
 - **Cache**: every response is stored under a hash of model id, prompt and parameters. `--replay` serves only from the cache and fails loudly on a miss; replay also sets `RELAY_OFFLINE=1`, which makes every network backend refuse to connect.
 - **Statistics**: n = 40 tasks, 95% percentile bootstrap with 10,000 resamples, paired against P0. A difference is claimed only when the paired interval excludes zero. See [ANALYSIS_PLAN.md](ANALYSIS_PLAN.md).
-- **Sandbox**: each patch runs in a fresh process in a temp dir with a 10 s timeout and rlimits on memory, CPU, file size and open files; on Linux it also runs in an empty network namespace (`unshare -rn`) when the kernel allows, with a socket guard as a second layer. `sandbox.mode: docker` uses `docker run --network none --read-only`. On plain Windows use WSL or Docker.
+- **Sandbox**: each patch runs in a fresh process in a temp dir with a 10 s timeout and rlimits on memory, CPU, file size and open files. On Linux it also gets its own network, PID and `/proc` namespaces when the kernel allows. A pass requires a one-time marker printed after the last test, so a patch that exits early does not count. This is not a security boundary: files on the machine stay readable. For hostile code use `sandbox.mode: docker`.
 
 ## The results page
 
@@ -162,8 +162,9 @@ architecture; the policy table with intervals; the paired comparison against
 P0; the race replay (two lanes, P0 against a chosen policy, drawn from trace
 timings); the design tradeoffs rejected; the failure gallery; cost and latency
 with hardware specs; and how to reproduce it. `make check-page` renders it in
-headless Chromium and fails if any number on the page is missing from
-`results.json` (needs `pip install playwright`).
+headless Chromium, checks every results-table cell against its exact field in
+`results.json`, and fails if any other number on the page is missing from it
+(needs `pip install playwright`).
 
 ## Data
 
@@ -177,4 +178,4 @@ policies with each other, not with published scores.
 
 ## Licence
 
-Apache 2.0 (see `LICENSE`). The dataset in `data/` is MIT (see `data/README.md`).
+Apache 2.0 (see `LICENSE`). The dataset in `data/` is MIT (see `data/LICENSE`).

@@ -1,6 +1,6 @@
 # Failure gallery
 
-> **The P0 comparison is provisional.** A bug in Relay's streaming client decoded Groq's UTF-8 replies as Latin-1, so characters such as a narrow space or a non-breaking hyphen turned into garbage. Garbled diagnoses were then pasted into patch prompts: 45 of P0's 91 calls were affected, against 21 of 89 for P1, 22 of 88 for P2 and none of P3's 56. No stored verdict is wrong (every garbled patch was repaired and re-tested, with the same result), but the baseline had the most damaged prompts, so differences from P0 in this run may partly reflect the bug. The bug is fixed. A clean rerun of P0, P1 and P2 is prepared in scripts/repair_encoding.py.
+> **The P0 comparison is provisional.** A bug in Relay's streaming client decoded Groq's UTF-8 replies as Latin-1, so characters such as a narrow space or a non-breaking hyphen turned into garbage. Garbled diagnoses were then pasted into patch prompts: 45 of P0's 91 calls were affected, against 21 of 89 for P1, 22 of 88 for P2 and none of P3's 56. No stored verdict is wrong (every garbled patch was repaired and re-tested, with the same result), but the baseline had the most damaged prompts, so differences from P0 in this run may partly reflect the bug. The bug is fixed. In a clean rerun, P1 and P2 are complete and solve 38 tasks each, as here; P0 is in progress.
 
 ## Tasks every policy fails
 

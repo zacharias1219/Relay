@@ -15,6 +15,7 @@ paths:
   tables_dir: demo/results/tables
   figures_dir: demo/results/figures
   repro_dir: build/demo-repro
+  annotations: demo/annotations.yaml   # none: the real run's notes do not apply here
 
 backends:
   local-small:
@@ -34,6 +35,8 @@ backends:
     sim: { skill: 0.78, reasoning_tokens: 300, diagnosis_boost: 0.08, ttft_ms: 260, tokens_per_s: 260,
            difficulty: { "missing logic": 0.15 },
            queue_ms: { p: 0.35, ms: 4000 } }
+
+pricing: { scenarios: [] }
 
 hardware:
   laptop_model: "n/a (simulated demo)"

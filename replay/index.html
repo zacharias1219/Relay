@@ -129,7 +129,7 @@ button { cursor: pointer; } button.primary { background: var(--ink); color: var(
   <rect class="box" x="150" y="80" width="130" height="60" rx="8"/><text x="215" y="104" text-anchor="middle" font-weight="600">Runner</text><text class="small" x="215" y="122" text-anchor="middle">stages and retries</text>
   <rect class="hl" x="310" y="80" width="130" height="60" rx="8"/><text x="375" y="104" text-anchor="middle" font-weight="600">Router</text><text class="small" x="375" y="122" text-anchor="middle">policy picks backend</text>
   <rect class="box" x="470" y="80" width="120" height="60" rx="8"/><text x="530" y="104" text-anchor="middle" font-weight="600">Cache</text><text class="small" x="530" y="122" text-anchor="middle">rate limits, replay</text>
-  <rect class="box" x="630" y="10" width="120" height="50" rx="8"/><text x="690" y="32" text-anchor="middle" font-weight="600">local-small</text><text class="small" x="690" y="48" text-anchor="middle">your laptop</text>
+  <rect class="box" x="630" y="10" width="120" height="50" rx="8"/><text x="690" y="32" text-anchor="middle" font-weight="600">local-small</text><text class="small" x="690" y="48" text-anchor="middle">llama.cpp</text>
   <rect class="box" x="630" y="85" width="120" height="50" rx="8"/><text x="690" y="107" text-anchor="middle" font-weight="600">groq-small</text><text class="small" x="690" y="123" text-anchor="middle">on Groq</text>
   <rect class="box" x="630" y="160" width="120" height="50" rx="8"/><text x="690" y="182" text-anchor="middle" font-weight="600">groq-large</text><text class="small" x="690" y="198" text-anchor="middle">on Groq</text>
   <rect class="box" x="150" y="200" width="130" height="50" rx="8"/><text x="215" y="222" text-anchor="middle" font-weight="600">Sandbox</text><text class="small" x="215" y="238" text-anchor="middle">runs the tests</text>
@@ -156,7 +156,9 @@ button { cursor: pointer; } button.primary { background: var(--ink); color: var(
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const params = new URLSearchParams(location.search);
-const RESULTS = params.get("results") || "results.json";
+// Only a file next to this page: a results file from elsewhere could carry a hostile SVG.
+const asked = params.get("results") || "results.json";
+const RESULTS = /^[\w-]+\.json$/.test(asked) ? asked : "results.json";
 const base = RESULTS.includes("/") ? RESULTS.slice(0, RESULTS.lastIndexOf("/") + 1) : "";
 
 // Theme toggle: a stamp on <html> that wins over the OS setting both ways.
@@ -193,24 +195,28 @@ fetch(RESULTS, {cache: "no-store"})
   });
 
 function verdictClass(v) { return v.startsWith("better") ? "better" : v.startsWith("worse") ? "worse" : "none"; }
-function cell(iv) { return `${esc(iv.display)}<span class="ci">${esc(iv.display_ci)}</span>`; }
+// A cell that names the results.json field it shows; analysis/check_page.py verifies the binding.
+function bound(R, path) { return `<span data-k="${path}">${esc(path.split(".").reduce((o, k) => o[k], R))}</span>`; }
+function cell(R, path) { return `${bound(R, path + ".display")}<span class="ci">${bound(R, path + ".display_ci")}</span>`; }
 function section(id, title, html) { return `<section id="${id}"><h2>${esc(title)}</h2>${html}</section>`; }
 
 function render(R) {
   const C = R.config, P = R.policies, F = R.failures;
+  const POLICY_COLS = Object.entries(R.policy_columns);
   const pol = Object.fromEntries(P.map(p => [p.id, p]));
-  $("#sub").innerHTML = `Generated ${esc(R.generated_at)} from ${esc(R.runs.length)} stored runs. Every number on this page is read from <code>${esc(RESULTS)}</code>, which is rebuilt from traces by <code>${esc(R.repro.command)}</code>.`;
+  $("#sub").innerHTML = `Generated ${esc(R.generated_at)} from ${esc(R.n_runs_display)} stored runs. Every number on this page is read from <code>${esc(RESULTS)}</code>, which is rebuilt from traces by <code>${esc(R.repro.command)}</code>.`;
   let h = "";
   if (R.synthetic) h += `<div class="banner" role="note">Synthetic demo. These numbers come from the offline simulator in <code>config.demo.yaml</code>, not from any real model. They show what the page looks like and prove the pipeline runs end to end; they say nothing about Groq or local models. Run the real experiment to replace them.</div>`;
+  h += R.notices.map(n => `<div class="banner" role="note"><strong>${esc(n.title)}.</strong> ${esc(n.text)}</div>`).join("");
   h += `<nav class="toc" aria-label="Sections"><a href="#problem">Problem</a><a href="#policies">Policies</a><a href="#paired">Paired comparison</a><a href="#race">Race replay</a><a href="#tradeoffs">Tradeoffs rejected</a><a href="#failures">Failure gallery</a><a href="#cost">Cost and latency</a><a href="#repro">Reproduce</a></nav>`;
 
   // 1. Problem, Groq constraint, architecture
   const be = C.backends;
   h += section("problem", "Problem, constraint and architecture", `
-    <p><strong>The Groq constraint, stated plainly:</strong> Groq serves every model on its own chip, so Relay routes across <em>models</em> and across <em>local versus hosted</em>, not across chip vendors. Free-tier limits apply per organisation and per model (Groq's published sample for text models is ${esc(C.groq_sample_limits_display)}); free usage costs nothing, so cost here is the <strong>list-price equivalent</strong>: tokens used times each model's published price.</p>
+    <p><strong>The Groq constraint, stated plainly:</strong> Groq serves every model on its own chip, so Relay routes across <em>models</em> and across <em>local versus hosted</em>, not across chip vendors. Free-tier limits apply per organisation and per model (for these models: ${esc(C.groq_sample_limits_display)}); free usage costs nothing, so cost here is the <strong>list-price equivalent</strong>: tokens used times each model's published price as of ${esc(C.prices_as_of)}.</p>
     <p>Most agent demos send every step to one model. That wastes money on easy steps and time on hard ones. Relay splits a bug-fix task into stages (diagnose, patch, verify, retry), lets a policy pick a backend for each stage, and asks whether routing solves as many tasks as the all-large baseline for less money and time. The verifier is the task's real test suite, so escalation fires only on real failure.</p>
     ${$("#arch-tpl").innerHTML}
-    <div class="scroll"><table><thead><tr><th>Backend</th><th>Role</th><th>Runs on</th><th>Model id</th><th>List price</th><th>Configured limits</th></tr></thead><tbody>
+    <div class="scroll"><table><thead><tr><th>Backend</th><th>Role</th><th>Runs on</th><th>Model id</th><th>List price</th><th>Limits configured now</th></tr></thead><tbody>
     ${Object.entries(be).map(([id, b]) => `<tr><td><span class="sw" style="background:var(--${id === "local-small" ? "s1" : id === "groq-small" ? "s2" : "s3"})"></span>${esc(id)}</td><td>${esc(b.role)}</td><td>${esc(b.kind === "sim" ? "simulator (demo)" : b.runs_on)}</td><td><code>${esc(b.model_id)}</code></td><td>${esc(b.price_display)}</td><td>${esc(b.limits_display)}</td></tr>`).join("")}
     </tbody></table></div>
     <div class="scroll"><table><thead><tr><th>Policy</th><th>What it does</th></tr></thead><tbody>
@@ -220,23 +226,21 @@ function render(R) {
   // 2. Policy table
   h += section("policies", "Policy results", `
     <p>Each task is one unit, so n is ${esc(C.n_tasks_display)} and the intervals are wide. That is the honest answer, not a bug. Brackets are ${esc(C.ci_level_display)} bootstrap intervals from ${esc(C.bootstrap_resamples_display)} resamples. Latency runs from task start to final verify with queue wait excluded; wall clock includes it.</p>
-    <div class="card scroll"><table><thead><tr><th>Policy</th><th class="num">Solved</th><th class="num">Pass rate</th><th class="num">Cost per solved task</th><th class="num">Latency p50</th><th class="num">Latency p95</th><th class="num">Wall clock p50</th><th class="num">Escalation rate</th><th class="num">Calls per task</th></tr></thead><tbody>
-    ${P.map(p => `<tr><td><strong>${esc(p.id)}</strong> ${esc(p.name)}<span class="ci">run ${esc(p.run_id)}${p.complete ? "" : " · incomplete"}</span></td>
-      <td class="num">${esc(p.solved_display)}</td><td class="num">${cell(p.pass_rate)}</td><td class="num">${cell(p.cost_per_solved)}</td>
-      <td class="num">${cell(p.latency_p50)}</td><td class="num">${cell(p.latency_p95)}</td><td class="num">${cell(p.wall_p50)}</td>
-      <td class="num">${cell(p.escalation_rate)}</td><td class="num">${cell(p.calls_per_task)}</td></tr>`).join("")}
+    <div class="card scroll"><table data-bound><thead><tr><th>Policy</th>${POLICY_COLS.map(([k, label]) => `<th class="num" data-m="${k}">${esc(label)}</th>`).join("")}</tr></thead><tbody>
+    ${P.map((p, i) => `<tr data-row="${esc(p.id)}"><td><strong>${esc(p.id)}</strong> ${esc(p.name)}<span class="ci">run ${esc(p.run_id)}${p.complete ? "" : " · incomplete"}</span></td>${POLICY_COLS.map(([k]) =>
+      `<td class="num">${k === "solved_display" ? bound(R, `policies.${i}.${k}`) : cell(R, `policies.${i}.${k}`)}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div>
     <div class="figure" data-figure data-src="pass_vs_cost"></div>`);
 
   // 3. Paired comparison
   const metrics = [...new Set(R.paired.map(d => d.metric))];
   h += section("paired", `Paired comparison against ${C.baseline}`, `
-    <p>Each policy is compared with ${esc(C.baseline)} on the same tasks: the bootstrap resamples tasks jointly and the interval is on the per-task difference, not two separate intervals. A difference is claimed only when its interval excludes zero.</p>
+    <p>Each policy is compared with ${esc(C.baseline)} on the same tasks: the bootstrap resamples tasks jointly and the interval is on the difference between the two policies, not two separate intervals. A difference is claimed only when its interval excludes zero.</p>
     <ul class="findings">${R.headline.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    <div class="card scroll"><table><thead><tr><th>Comparison</th>${metrics.map(m => `<th class="num">${esc(R.paired.find(d => d.metric === m).label)}</th>`).join("")}</tr></thead><tbody>
-    ${[...new Set(R.paired.map(d => d.policy))].map(pid => `<tr><td><strong>${esc(pid)}</strong> vs ${esc(C.baseline)}</td>${metrics.map(m => {
-        const d = R.paired.find(x => x.policy === pid && x.metric === m);
-        return `<td class="num">${cell(d.diff)}<span class="verdict ${verdictClass(d.verdict)}">${esc(d.verdict)}</span></td>`; }).join("")}</tr>`).join("")}
+    <div class="card scroll"><table data-bound><thead><tr><th>Comparison</th>${metrics.map(m => `<th class="num" data-m="${esc(m)}">${esc(R.paired.find(d => d.metric === m).label)}</th>`).join("")}</tr></thead><tbody>
+    ${[...new Set(R.paired.map(d => d.policy))].map(pid => `<tr data-row="${esc(pid)}"><td><strong>${esc(pid)}</strong> vs ${esc(C.baseline)}</td>${metrics.map(m => {
+        const i = R.paired.findIndex(x => x.policy === pid && x.metric === m), v = R.paired[i].verdict;
+        return `<td class="num">${cell(R, `paired.${i}.diff`)}<span class="verdict ${verdictClass(v)}">${bound(R, `paired.${i}.verdict`)}</span></td>`; }).join("")}</tr>`).join("")}
     </tbody></table></div>
     <div class="figure" data-figure data-src="paired_pass_rate"></div>
     <div class="figure" data-figure data-src="paired_cost_per_solved"></div>`);
@@ -245,7 +249,7 @@ function render(R) {
   const others = P.filter(p => p.id !== C.baseline).map(p => p.id);
   const defPol = others.includes(C.replay_default_policy) ? C.replay_default_policy : others[0];
   h += section("race", "Race replay", `
-    <p>Two lanes, ${esc(C.baseline)} against a policy you choose, drawn only from trace timings: each block is one model call (coloured by backend), each grey bar a test run, each hatched bar time spent waiting in the rate limiter. Dashed outlines mark calls served from the cache. Tasks run back to back as they did in the experiment.</p>
+    <p>Two lanes, ${esc(C.baseline)} against a policy you choose, drawn only from trace timings: each block is one model call (coloured by backend), each grey bar a test run, each hatched bar time spent waiting in the rate limiter. Dashed outlines mark calls served from the cache. Tasks are drawn back to back; a cached call is drawn with the time it took when first made.</p>
     <div class="controls">
       <label>Policy<select id="r-pol">${others.map(id => `<option value="${esc(id)}"${id === defPol ? " selected" : ""}>${esc(id)} ${esc(pol[id].name)}</option>`).join("")}</select></label>
       <label>Scope<select id="r-scope"><option value="all">all tasks back to back</option><option value="one">one task</option></select></label>
@@ -285,7 +289,7 @@ function render(R) {
     <p>${esc(F.p3_escalated_failed.count)} tasks; the escalation calls spent ${esc(F.p3_escalated_failed.tokens_display)} tokens (${esc(F.p3_escalated_failed.cost_display)} list price) for nothing.</p>
     ${list(F.p3_escalated_failed.tasks, x => `<div class="card"><strong>${esc(x.task_id)}</strong> <span class="tag">${esc(x.path)}</span><p>${esc(x.reason)} · ${esc(x.escalation_tokens_display)} tokens, ${esc(x.escalation_cost_display)} wasted</p>${stderr(x.stderr_tail)}${codeFor(x.task_id)}</div>`, "None.")}
 
-    <h3>Small model passed where the large model failed</h3>
+    <h3>A small model solved what the baseline did not</h3>
     ${list(F.small_beats_large, x => `<div class="card"><strong>${esc(x.task_id)}</strong> <span class="tag">${esc(x.bug_type)}</span><p>${esc(x.small_winners.join(", "))} solved it; ${esc(C.baseline)} failed: ${esc(x.large_failure.reason)}.</p>${stderr(x.large_failure.stderr_tail)}${codeFor(x.task_id)}</div>`, "None.")}
 
     <h3>Where routing loses to the baseline</h3>
@@ -294,8 +298,13 @@ function render(R) {
 
     <h3>Patches that pass the tests but are plainly wrong</h3>
     <p>The tests are both the feedback and the verifier, so a patch can pass by fitting them. Every passing patch (${esc(F.plainly_wrong.probed_display)} unique) was run against the reference on perturbed test inputs; disagreements are candidates until a person confirms them in <code>analysis/annotations.yaml</code>.</p>
-    ${list(F.plainly_wrong.confirmed, x => `<div class="card"><strong>Confirmed:</strong> ${esc(x.task_id)} (${esc(x.policy)}): ${esc(x.note)}</div>`, "No confirmed cases yet.")}
+    ${list(F.plainly_wrong.confirmed, x => `<div class="card"><strong>Confirmed:</strong> ${esc(x.task_id)} (${esc(x.policy)}): ${esc(x.note)}</div>`, "No confirmed cases.")}
     ${F.plainly_wrong.candidates.map(x => `<div class="card"><strong>Candidate:</strong> ${esc(x.task_id)} (${esc(x.policies.join(", "))}) disagrees with the reference on ${esc(x.display)} perturbed inputs.<pre>${esc(x.examples.map(e => `${e.args}\n  reference: ${e.reference}\n  patch:     ${e.patch}`).join("\n"))}</pre></div>`).join("")}
+
+    ${F.plainly_wrong.dismissed.map(x => `<div class="card"><strong>Dismissed:</strong> ${esc(x.task_id)} (${esc(x.policies.join(", "))}), ${esc(x.display)} perturbed inputs. ${esc(x.note)} <span class="meta">Reviewer: ${esc(x.reviewer)}</span></div>`).join("")}
+
+    <h3>What the models were not told</h3>
+    <p>Prompts carry the buggy code and the output of the first failing assertion. They never include the task's description. When one assertion does not pin down the intended behaviour, a model has to guess it, and several failures above are wrong guesses. This is another reason not to compare these pass rates with published scores.</p>
 
     <h3>Dataset contamination</h3>
     <p>HumanEvalFix is public, and the underlying HumanEval problems are among the most copied snippets on the web. Every model here may have seen them, which inflates pass rates for every policy. Compare the policies with each other, not with published scores.</p>`);
@@ -309,7 +318,14 @@ function render(R) {
     <div class="card scroll"><table><thead><tr><th>Policy</th><th class="num">Model time</th><th class="num">Test time</th><th class="num">Queue wait</th><th class="num">Total list-price cost</th><th class="num">Cache hits</th></tr></thead><tbody>
     ${P.map(p => `<tr><td><strong>${esc(p.id)}</strong> ${esc(p.name)}</td><td class="num">${esc(p.time_split.model_ms_display)}</td><td class="num">${esc(p.time_split.test_ms_display)}</td><td class="num">${esc(p.time_split.queue_ms_display)}</td><td class="num">${esc(p.total_cost_display)}</td><td class="num">${esc(p.cache_hits_display)}</td></tr>`).join("")}
     </tbody></table></div>
+    ${R.tokens_estimated_backends.length ? `<p class="meta">Token counts for ${esc(R.tokens_estimated_backends.join(", "))} are estimates (characters divided by four), because its server does not report usage while streaming. Tokens per second below inherit that.</p>` : ""}
     <div class="figure" data-figure data-src="time_split"></div>
+    ${R.repricing.map((sc, si) => `<h3>The same tokens at prices as of ${esc(sc.as_of)}</h3>
+    <p>${Object.entries(sc.prices).map(([b, x]) => `${esc(b)}: ${esc(x)}`).join("; ")}. Source: ${esc(sc.source)}.</p>
+    <div class="card scroll"><table data-bound><thead><tr><th>Policy</th><th class="num" data-m="cost_per_solved">Cost per solved task</th><th class="num" data-m="cost_per_solved">Paired difference from ${esc(C.baseline)}</th></tr></thead><tbody>
+    ${sc.policies.map((p, i) => { const j = sc.paired.findIndex(d => d.policy === p.id);
+      return `<tr data-row="${esc(p.id)}"><td><strong>${esc(p.id)}</strong> ${esc(p.name)}</td><td class="num">${cell(R, `repricing.${si}.policies.${i}.cost_per_solved`)}</td><td class="num">${j < 0 ? "baseline" : `${cell(R, `repricing.${si}.paired.${j}.diff`)}<span class="verdict ${verdictClass(sc.paired[j].verdict)}">${bound(R, `repricing.${si}.paired.${j}.verdict`)}</span>`}</td></tr>`; }).join("")}
+    </tbody></table></div>`).join("")}
     <h3>Hardware and dates</h3>
     <div class="scroll"><table><tbody>
       <tr><th>Laptop</th><td>${esc(hw.laptop_model)}</td></tr>
@@ -331,7 +347,7 @@ function render(R) {
   h += section("repro", "Reproduce every number", `
     <p>From a clean clone, <code>${esc(R.repro.command)}</code> replays every stored run from the response cache (no API calls: a cache miss fails loudly), checks that each replayed call matches its trace, re-runs every test in the sandbox, and rebuilds every table, figure and this page's data.</p>
     <pre>${esc(R.repro.command)}</pre>
-    <p>${R.repro.from_replay ? `Last rebuild took ${esc(R.repro.total_display)} with ${esc(R.repro.api_calls)} API calls.` : `This file was built directly from traces by <code>make analyze</code> in ${esc(R.repro.total_display)}.`} ${R.repro.mismatches.length ? `<span class="err">Replay mismatches: ${esc(R.repro.mismatches.join("; "))}</span>` : ""}</p>
+    <p>${R.repro.from_replay ? `Last rebuild took ${esc(R.repro.total_display)} with no API calls (network backends refuse to connect during a replay).` : `This file was built directly from traces by <code>make analyze</code> in ${esc(R.repro.total_display)}.`} ${R.repro.mismatches.length ? `<span class="err">Replay mismatches: ${esc(R.repro.mismatches.join("; "))}</span>` : ""}</p>
     <div class="scroll"><table><thead><tr><th>Run</th><th>Policy</th><th class="num">Temperature</th><th class="num">Tasks</th><th>Used here</th></tr></thead><tbody>
     ${R.runs.map(r => `<tr><td>${esc(r.run_id)}</td><td>${esc(r.policy)}</td><td class="num">${esc(r.temperature)}</td><td class="num">${esc(r.tasks_display)}</td><td>${r.primary ? "primary" : "noise"}</td></tr>`).join("")}
     </tbody></table></div>`);
@@ -356,6 +372,7 @@ function setupRace(R) {
   const C = R.config;
   const els = { pol: $("#r-pol"), scope: $("#r-scope"), task: $("#r-task"), clock: $("#r-clock"), play: $("#r-play"), reset: $("#r-reset"), lanes: $("#r-lanes") };
   if (!els.pol) return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let raf = null, startTs = 0, pausedAt = 0, playing = false, lanes = [], span = 1;
 
   function laneData(pid) {
@@ -375,8 +392,9 @@ function setupRace(R) {
     }
     const p = R.policies.find(p => p.id === pid);
     const one = els.scope.value === "one" ? tasks[0].per_policy[pid] : null;
+    if (els.scope.value === "one" && !one) return { pid, name: p.name, segs, marks, total: 0, n: 0, final: { time: "–", solved: "not run", cost: "–" } };
     const final = one
-      ? { time: withQueue ? one.wall_display : one.latency_display, solved: one.passed ? "1/1" : "0/1", cost: one.cost_display }
+      ? { time: withQueue ? one.wall_display : one.latency_display, solved: one.passed ? "solved" : "not solved", cost: one.cost_display }
       : { time: withQueue ? p.wall_sum_display : p.latency_sum_display, solved: p.solved_display, cost: p.total_cost_display };
     return { pid, name: p.name, segs, marks, total: t, final, n: marks.length };
   }
@@ -396,7 +414,7 @@ function setupRace(R) {
         </div>
       </div>`).join("") + `<p class="meta">Both lanes share one time axis. Hover any block for its trace values.</p>`;
     bindTips(els.lanes);
-    setTime(0);
+    setTime(reduced ? span : 0);  // with reduced motion requested, show the finished race
   }
 
   function setTime(tms) {
@@ -440,8 +458,6 @@ function setupRace(R) {
   const redraw = () => { playing = false; cancelAnimationFrame(raf); pausedAt = 0; els.play.textContent = "Play"; els.task.disabled = els.scope.value !== "one"; draw(); };
   [els.pol, els.scope, els.task, els.clock].forEach(e => e.addEventListener("change", redraw));
   draw();
-  // With reduced motion requested, show the finished race straight away.
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) setTime(span);
 }
 })();
 </script>

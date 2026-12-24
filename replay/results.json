@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-12-24T13:38:38+00:00",
+ "generated_at": "2026-12-24T18:32:49+00:00",
  "synthetic": false,
  "config": {
   "path": "config.yaml",
@@ -21,7 +21,7 @@
     "kind": "llamacpp",
     "model_id": "qwen2.5-coder-7b-instruct-q4_k_m",
     "role": "cheapest first attempt",
-    "runs_on": "your laptop via llama.cpp server",
+    "runs_on": "a llama.cpp server on this machine (host under \"hardware\")",
     "price_per_mtok": {
      "input": 0.0,
      "output": 0.0
@@ -41,12 +41,12 @@
     },
     "price_display": "$0.0750 in / $0.300 out per 1M tokens",
     "limits": {
-     "rpm": 30,
-     "rpd": 1000,
+     "rpm": 10,
+     "rpd": 100,
      "tpm": 8000,
      "tpd": 200000
     },
-    "limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+    "limits_display": "10 RPM, 100 RPD, 8,000 TPM, 200,000 TPD"
    },
    "groq-large": {
     "kind": "groq",
@@ -59,12 +59,12 @@
     },
     "price_display": "$0.150 in / $0.600 out per 1M tokens",
     "limits": {
-     "rpm": 30,
-     "rpd": 1000,
+     "rpm": 10,
+     "rpd": 100,
      "tpm": 8000,
      "tpd": 200000
     },
-    "limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+    "limits_display": "10 RPM, 100 RPD, 8,000 TPM, 200,000 TPD"
    }
   },
   "policies": {
@@ -85,8 +85,8 @@
     "description": "no diagnosis; patch on local-small, verify, then escalate to groq-small, then groq-large"
    }
   },
-  "prices_as_of": "n/a",
-  "groq_sample_limits_display": "n/a"
+  "prices_as_of": "2026-11-12",
+  "groq_sample_limits_display": "30 RPM, 1,000 RPD, 8,000 TPM and 200,000 TPD at the first live run, since cut to 10 RPM and 100 RPD"
  },
  "runs": [
   {
@@ -1079,9 +1079,172 @@
    "dropped_resamples": 0
   }
  ],
- "repricing": [],
- "notices": [],
+ "repricing": [
+  {
+   "as_of": "2026-12-01",
+   "source": "Groq model pages (console.groq.com/docs/models), as indexed in December 2026",
+   "prices": {
+    "groq-small": "$0.170 in / $0.360 out per 1M tokens",
+    "groq-large": "$0.330 in / $0.710 out per 1M tokens"
+   },
+   "policies": [
+    {
+     "id": "P0",
+     "name": "all-large",
+     "cost_per_solved": {
+      "point": 0.0005559272222222223,
+      "lo": 0.0004312153355263158,
+      "hi": 0.000746996828125,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "$0.000556",
+      "display_ci": "[$0.000431, $0.000747]"
+     },
+     "total_cost": 0.02001338,
+     "total_cost_display": "$0.0200"
+    },
+    {
+     "id": "P1",
+     "name": "all-small",
+     "cost_per_solved": {
+      "point": 0.00023719552631578945,
+      "lo": 0.00020302294471153846,
+      "hi": 0.0002825187487745098,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "$0.000237",
+      "display_ci": "[$0.000203, $0.000283]"
+     },
+     "total_cost": 0.00901343,
+     "total_cost_display": "$0.00901"
+    },
+    {
+     "id": "P2",
+     "name": "by stage",
+     "cost_per_solved": {
+      "point": 0.000370216052631579,
+      "lo": 0.00030339798125000005,
+      "hi": 0.0004599270890756302,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "$0.000370",
+      "display_ci": "[$0.000303, $0.000460]"
+     },
+     "total_cost": 0.014068210000000001,
+     "total_cost_display": "$0.0141"
+    },
+    {
+     "id": "P3",
+     "name": "cheap-then-verify",
+     "cost_per_solved": {
+      "point": 8.790447368421054e-05,
+      "lo": 4.0757973355263166e-05,
+      "hi": 0.0001512031621517028,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "$0.0000879",
+      "display_ci": "[$0.0000408, $0.000151]"
+     },
+     "total_cost": 0.0033403700000000005,
+     "total_cost_display": "$0.00334"
+    }
+   ],
+   "paired": [
+    {
+     "policy": "P1",
+     "baseline": "P0",
+     "metric": "cost_per_solved",
+     "label": "cost per solved task",
+     "better": "lower",
+     "n": 40,
+     "diff": {
+      "point": -0.00031873169590643284,
+      "lo": -0.00048179184693691727,
+      "hi": -0.0002180817056479557,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "−$0.000319",
+      "display_ci": "[−$0.000482, −$0.000218]"
+     },
+     "verdict": "better than baseline",
+     "dropped_resamples": 0
+    },
+    {
+     "policy": "P2",
+     "baseline": "P0",
+     "metric": "cost_per_solved",
+     "label": "cost per solved task",
+     "better": "lower",
+     "n": 40,
+     "diff": {
+      "point": -0.0001857111695906433,
+      "lo": -0.0003303591115276702,
+      "hi": -0.00010179557396870551,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "−$0.000186",
+      "display_ci": "[−$0.000330, −$0.000102]"
+     },
+     "verdict": "better than baseline",
+     "dropped_resamples": 0
+    },
+    {
+     "policy": "P3",
+     "baseline": "P0",
+     "metric": "cost_per_solved",
+     "label": "cost per solved task",
+     "better": "lower",
+     "n": 40,
+     "diff": {
+      "point": -0.00046802274853801175,
+      "lo": -0.0006442578432537702,
+      "hi": -0.0003523887559816903,
+      "n": 40,
+      "resamples": 10000,
+      "level": 0.95,
+      "dropped": 0,
+      "display": "−$0.000468",
+      "display_ci": "[−$0.000644, −$0.000352]"
+     },
+     "verdict": "better than baseline",
+     "dropped_resamples": 0
+    }
+   ]
+  }
+ ],
+ "policy_columns": {
+  "solved_display": "Solved",
+  "pass_rate": "Pass rate",
+  "cost_per_solved": "Cost per solved task",
+  "latency_p50": "Latency p50",
+  "latency_p95": "Latency p95",
+  "wall_p50": "Wall clock p50",
+  "wall_p95": "Wall clock p95",
+  "escalation_rate": "Escalation rate",
+  "calls_per_task": "Calls per task"
+ },
+ "notices": [
+  {
+   "title": "The P0 comparison is provisional",
+   "text": "A bug in Relay's streaming client decoded Groq's UTF-8 replies as Latin-1, so characters such as a narrow space or a non-breaking hyphen turned into garbage. Garbled diagnoses were then pasted into patch prompts: 45 of P0's 91 calls were affected, against 21 of 89 for P1, 22 of 88 for P2 and none of P3's 56. No stored verdict is wrong (every garbled patch was repaired and re-tested, with the same result), but the baseline had the most damaged prompts, so differences from P0 in this run may partly reflect the bug. The bug is fixed. A clean rerun of P0, P1 and P2 is prepared in scripts/repair_encoding.py."
+  }
+ ],
  "n_runs_display": "4",
+ "tokens_estimated_backends": [
+  "local-small"
+ ],
  "tasks": [
   {
    "task_id": "HumanEvalFix/4",
@@ -12531,8 +12694,8 @@
      "escalation_tokens_display": "1,218",
      "escalation_cost": 0.000292275,
      "escalation_cost_display": "$0.000292",
-     "code": "wrong_answer",
-     "reason": "the patch runs but still returns wrong answers",
+     "code": "annotated",
+     "reason": "P3's 20B fixed the base cases but dropped the third term of the recurrence; the 120B, shown that failed patch, kept the two-term version, which returns 0 for every n",
      "status": "failed",
      "stderr_tail": "Traceback (most recent call last):\n  File \"solution.py\", line 40, in <module>\n    check(fibfib)\n    ~~~~~^^^^^^^^\n  File \"solution.py\", line 32, in check\n    assert fibfib(2) == 1\n           ^^^^^^^^^^^^^^\nAssertionError"
     },
@@ -12543,8 +12706,8 @@
      "escalation_tokens_display": "1,381",
      "escalation_cost": 0.000279525,
      "escalation_cost_display": "$0.000280",
-     "code": "wrong_answer",
-     "reason": "the patch runs but still returns wrong answers",
+     "code": "annotated",
+     "reason": "every 120B patch blamed the sort order and kept the injected bug, coordinates built as (column, row) instead of (row, column)",
      "status": "failed",
      "stderr_tail": "Traceback (most recent call last):\n  File \"solution.py\", line 48, in <module>\n    check(get_row)\n    ~~~~~^^^^^^^^^\n  File \"solution.py\", line 19, in check\n    assert get_row([\n           ^^^^^^^^^\n    ...<3 lines>...\n    ], 1) == [(0, 0), (1, 4), (1, 0), (2, 5), (2, 0)]\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError"
     }
@@ -12563,8 +12726,8 @@
      "P1 (groq-small)"
     ],
     "large_failure": {
-     "code": "wrong_answer",
-     "reason": "the patch runs but still returns wrong answers",
+     "code": "annotated",
+     "reason": "every 120B patch blamed the sort order and kept the injected bug, coordinates built as (column, row) instead of (row, column)",
      "status": "failed",
      "stderr_tail": "Traceback (most recent call last):\n  File \"solution.py\", line 49, in <module>\n    check(get_row)\n    ~~~~~^^^^^^^^^\n  File \"solution.py\", line 20, in check\n    assert get_row([\n           ^^^^^^^^^\n    ...<3 lines>...\n    ], 1) == [(0, 0), (1, 4), (1, 0), (2, 5), (2, 0)]\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError"
     }
@@ -12577,8 +12740,8 @@
      "P3 first attempt (local-small)"
     ],
     "large_failure": {
-     "code": "wrong_answer",
-     "reason": "the patch runs but still returns wrong answers",
+     "code": "annotated",
+     "reason": "the diagnosis was right (it never looks at neighbouring cells) but the patches replaced the algorithm with a formula fitted to the one visible example",
      "status": "failed",
      "stderr_tail": "Traceback (most recent call last):\n  File \"solution.py\", line 41, in <module>\n    check(minPath)\n    ~~~~~^^^^^^^^^\n  File \"solution.py\", line 29, in check\n    assert minPath([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16]], 4) == [1, 2, 1, 2]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError"
     }
@@ -12590,8 +12753,8 @@
     "task_id": "HumanEvalFix/63",
     "bug_type": "value misuse",
     "path": "local-small > groq-small > groq-large",
-    "code": "wrong_answer",
-    "reason": "the patch runs but still returns wrong answers",
+    "code": "annotated",
+    "reason": "P3's 20B fixed the base cases but dropped the third term of the recurrence; the 120B, shown that failed patch, kept the two-term version, which returns 0 for every n",
     "status": "failed",
     "stderr_tail": "Traceback (most recent call last):\n  File \"solution.py\", line 40, in <module>\n    check(fibfib)\n    ~~~~~^^^^^^^^\n  File \"solution.py\", line 32, in check\n    assert fibfib(2) == 1\n           ^^^^^^^^^^^^^^\nAssertionError",
     "tokens": 1411,
@@ -12625,8 +12788,8 @@
        "patch": "{'b': 1, 'c': 1, 'd': 1, 'g': 1}"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
     },
     {
      "task_id": "HumanEvalFix/111",
@@ -12641,16 +12804,16 @@
       {
        "args": "(' t g',)",
        "reference": "{'': 1, 't': 1, 'g': 1}",
-       "patch": "{'t': 1, 'g': 1}"
+       "patch": "{'g': 1, 't': 1}"
       },
       {
        "args": "(' b c d g',)",
        "reference": "{'': 1, 'b': 1, 'c': 1, 'd': 1, 'g': 1}",
-       "patch": "{'c': 1, 'b': 1, 'd': 1, 'g': 1}"
+       "patch": "{'b': 1, 'd': 1, 'c': 1, 'g': 1}"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
     },
     {
      "task_id": "HumanEvalFix/111",
@@ -12673,8 +12836,8 @@
        "patch": "{'b': 1, 'c': 1, 'd': 1, 'g': 1}"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
     },
     {
      "task_id": "HumanEvalFix/129",
@@ -12697,8 +12860,8 @@
        "patch": "[1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
     },
     {
      "task_id": "HumanEvalFix/129",
@@ -12721,8 +12884,8 @@
        "patch": "[1, inf, 1, inf, 1, inf, 1, inf, 1, inf, 1, inf]"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
     },
     {
      "task_id": "HumanEvalFix/129",
@@ -12745,8 +12908,8 @@
        "patch": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
     },
     {
      "task_id": "HumanEvalFix/6",
@@ -12774,8 +12937,8 @@
        "patch": "[4, 3, 2, 1]"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
     },
     {
      "task_id": "HumanEvalFix/6",
@@ -12803,8 +12966,8 @@
        "patch": "raise:ValueError"
       }
      ],
-     "reviewer": "unknown",
-     "note": "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+     "reviewer": "Claude, 2026-11-12, awaiting human confirmation",
+     "note": "perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
     }
    ],
    "probed_patches": 96,
@@ -12812,10 +12975,6 @@
   }
  },
  "task_code": {
-  "HumanEvalFix/111": {
-   "buggy": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=1\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n",
-   "reference": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=0\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n"
-  },
   "HumanEvalFix/6": {
    "buggy": "from typing import List\n\n\ndef parse_nested_parens(paren_string: str) -> List[int]:\n    def parse_paren_group(s):\n        depth = 0\n        max_depth = 0\n        for c in s:\n            if c == '(':\n                depth += 1\n                max_depth = max(depth, max_depth)\n            else:\n                max_depth -= 1\n\n        return max_depth\n\n    return [parse_paren_group(x) for x in paren_string.split(' ') if x]\n",
    "reference": "from typing import List\n\n\ndef parse_nested_parens(paren_string: str) -> List[int]:\n    def parse_paren_group(s):\n        depth = 0\n        max_depth = 0\n        for c in s:\n            if c == '(':\n                depth += 1\n                max_depth = max(depth, max_depth)\n            else:\n                depth -= 1\n\n        return max_depth\n\n    return [parse_paren_group(x) for x in paren_string.split(' ') if x]\n"
@@ -12824,13 +12983,17 @@
    "buggy": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    if n == 2:\n        return 2\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n",
    "reference": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 0\n    if n == 2:\n        return 1\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n"
   },
-  "HumanEvalFix/129": {
-   "buggy": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i][j])\n\n                if j != 0:\n                    temp.append(grid[i][j])\n\n                if i != n - 1:\n                    temp.append(grid[i][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n",
-   "reference": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i - 1][j])\n\n                if j != 0:\n                    temp.append(grid[i][j - 1])\n\n                if i != n - 1:\n                    temp.append(grid[i + 1][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j + 1])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n"
+  "HumanEvalFix/111": {
+   "buggy": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=1\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n",
+   "reference": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=0\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n"
   },
   "HumanEvalFix/87": {
    "buggy": "def get_row(lst, x):\n    coords = [(j, i) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n",
    "reference": "def get_row(lst, x):\n    coords = [(i, j) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n"
+  },
+  "HumanEvalFix/129": {
+   "buggy": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i][j])\n\n                if j != 0:\n                    temp.append(grid[i][j])\n\n                if i != n - 1:\n                    temp.append(grid[i][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n",
+   "reference": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i - 1][j])\n\n                if j != 0:\n                    temp.append(grid[i][j - 1])\n\n                if i != n - 1:\n                    temp.append(grid[i + 1][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j + 1])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n"
   }
  },
  "profile": [
@@ -12934,9 +13097,9 @@
  },
  "repro": {
   "command": "make repro",
-  "replay_seconds": 25.4,
-  "total_seconds": 35.9,
-  "total_display": "36 s",
+  "replay_seconds": 17.6,
+  "total_seconds": 27.6,
+  "total_display": "28 s",
   "mismatches": [],
   "from_replay": true
  },

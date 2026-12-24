@@ -11,9 +11,9 @@
 - HumanEvalFix/126: local-small > groq-small > groq-large, 1,564 tokens, the patch runs but still returns wrong answers
 - HumanEvalFix/159: local-small > groq-small > groq-large, 1,161 tokens, the patch runs but still returns wrong answers
 
-## Small model passed, large model failed
+## A small model solved what the baseline did not
 
-- HumanEvalFix/96: P1 (groq-small), P3 first attempt (local-small); P0 failed because the patch runs but still returns wrong answers
+- HumanEvalFix/96: P1 (groq-small), P3 first attempt (local-small); baseline: the patch runs but still returns wrong answers
 
 ## Routing lost to the baseline (task level)
 
@@ -34,4 +34,4 @@
 
 ## Passes the tests but plainly wrong
 
-- none found among 40 probed passing patches
+- candidate: HumanEvalFix/63 (P0, P1, P2, P3): disagrees with the reference on 1/12 perturbed inputs

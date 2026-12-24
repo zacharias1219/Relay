@@ -13,8 +13,35 @@
 #     note: "hard-codes the three tested inputs"
 #
 # dismissed: candidates you read and judged fine (e.g. the perturbed input is
-# outside the documented domain). Same keys: task_id, code_hash, note.
-failure_reasons: {}
+# outside the documented domain). They stay visible on the page. Keys: task_id,
+# code_hash, reviewer, note.
+#
+# notices: shown at the top of the results page and in results/tables/failures.md.
+notices:
+  - title: "The P0 comparison is provisional"
+    text: >-
+      A bug in Relay's streaming client decoded Groq's UTF-8 replies as Latin-1, so characters such as a
+      narrow space or a non-breaking hyphen turned into garbage. Garbled diagnoses were then pasted into patch
+      prompts: 45 of P0's 91 calls were affected, against 21 of 89 for P1, 22 of 88 for P2 and none of P3's 56.
+      No stored verdict is wrong (every garbled patch was repaired and re-tested, with the same result), but the
+      baseline had the most damaged prompts, so differences from P0 in this run may partly reflect the bug.
+      The bug is fixed. A clean rerun of P0, P1 and P2 is prepared in scripts/repair_encoding.py.
+
+failure_reasons:
+  HumanEvalFix/63: >-
+    P3's 20B fixed the base cases but dropped the third term of the recurrence; the 120B, shown that failed patch,
+    kept the two-term version, which returns 0 for every n
+  HumanEvalFix/87: >-
+    every 120B patch blamed the sort order and kept the injected bug, coordinates built as (column, row)
+    instead of (row, column)
+  HumanEvalFix/126: >-
+    guessed the wrong rule from one failing assertion: "strictly increasing" instead of "no value more than twice"
+  HumanEvalFix/129: >-
+    the diagnosis was right (it never looks at neighbouring cells) but the patches replaced the algorithm with a
+    formula fitted to the one visible example
+  HumanEvalFix/144: >-
+    guessed the wrong rule from one failing assertion: that the two fractions must be equal or reciprocal, instead of
+    having a whole-number product
 plainly_wrong: []
 # Overfit-probe candidates from the first live run (2026-11-12). Every one
 # fails only on a perturbed input that breaks the task's stated preconditions.
@@ -23,32 +50,40 @@ dismissed:
   - task_id: HumanEvalFix/111
     code_hash: "24a73435c1645272772e8f77afedfc9a9904613b1d47de9e42de0472461f6c15"
     policies: [P0]
-    note: "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
   - task_id: HumanEvalFix/111
     code_hash: "8574975b96dea55bead6384408c28fcc5d1bc929e7587ddc1ce1442df5c98945"
     policies: [P2]
-    note: "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
   - task_id: HumanEvalFix/111
     code_hash: "e6f9fb0767af2082e42fcdcc8d3f251e6337c1cd385c9f977a39db06422c8958"
     policies: [P1]
-    note: "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
   - task_id: HumanEvalFix/129
     code_hash: "15048488d25c3a459d317e98a128d16789ad3030d2fa8975afb49bc52bd750a6"
     policies: [P1]
-    note: "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
   - task_id: HumanEvalFix/129
     code_hash: "52fdb3bb9052e84254067dc7a419b9476b1d6e7c8897f9511c4686e43cbed500"
     policies: [P3]
-    note: "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
   - task_id: HumanEvalFix/129
     code_hash: "f131fc3488f4aa1857cafb6979853efd4a8c5695af0f8b7a70f5588b8ca8282a"
     policies: [P2]
-    note: "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
   - task_id: HumanEvalFix/6
     code_hash: "6cf3f9c8b5551a7858e9fc1b0d1612b88786e2cddcbc5face90e33c0c1f5145a"
     policies: [P2]
-    note: "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
   - task_id: HumanEvalFix/6
     code_hash: "a128cff6e2d37d267b31e299bed5b9a85b654c6a9c6a7a4835f62b8483378496"
     policies: [P1]
-    note: "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+    reviewer: "Claude, 2026-11-12, awaiting human confirmation"
+    note: "perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."

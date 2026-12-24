@@ -1,9 +1,12 @@
 """M5 exit test: every number on the results page exists in results.json.
 
-Renders replay/index.html in headless Chromium, takes the visible text outside
-figures (axis ticks are scale, not claims) and outside the live race counters
-(they interpolate while the race plays and settle on results.json values),
-and checks that every token containing a digit appears verbatim in results.json.
+Renders replay/index.html in headless Chromium and checks two things:
+
+1. Every cell of the results tables shows exactly the results.json field it is
+   bound to, and that field belongs to the row's policy and the column's metric.
+2. Every other token containing a digit is a whole token somewhere in
+   results.json. Skipped: figures (axis ticks are scale, not claims) and the
+   live race counters (they interpolate, then settle on results.json values).
 
     python -m analysis.check_page [--config config.yaml]
 """
@@ -40,7 +43,32 @@ def _launch(p):
         raise
 
 
-def page_text(root: str, results_rel: str) -> tuple[str, list[str]]:
+BOUND_JS = """() => [...document.querySelectorAll('table[data-bound]')].flatMap(t => {
+    const cols = [...t.querySelectorAll('thead th')].map(th => th.dataset.m || null);
+    return [...t.querySelectorAll('tbody tr')].flatMap(tr => [...tr.children].flatMap((td, i) =>
+        [...td.querySelectorAll('[data-k]')].map(e => ({k: e.dataset.k, text: e.textContent, row: tr.dataset.row, col: cols[i]}))));
+})"""
+
+
+def check_bound(cells: list[dict], results: dict) -> list[str]:
+    """Cells whose text, row or column disagrees with the field they claim to show."""
+    bad = []
+    for c in cells:
+        value, owner = results, None
+        for key in c["k"].split("."):
+            value = value[int(key)] if isinstance(value, list) else value[key]
+            if isinstance(value, dict) and ("policy" in value or "id" in value):
+                owner = value
+        if c["text"] != str(value):
+            bad.append(f"{c['k']}: page shows {c['text']!r}, results.json has {value!r}")
+        elif c["row"] != owner.get("policy", owner.get("id")):
+            bad.append(f"{c['k']}: shown in row {c['row']}")
+        elif c["col"] != owner.get("metric") and c["col"] not in c["k"].split("."):
+            bad.append(f"{c['k']}: shown under column {c['col']}")
+    return bad
+
+
+def page_text(root: str, results_rel: str) -> tuple[str, list[dict], list[str]]:
     from playwright.sync_api import sync_playwright
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -59,6 +87,7 @@ def page_text(root: str, results_rel: str) -> tuple[str, list[str]]:
             page.goto(f"http://127.0.0.1:{port}/replay/index.html?results={results_rel}")
             page.wait_for_selector("#failures", timeout=15000)
             page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            cells = page.evaluate(BOUND_JS)
             text = page.evaluate("""() => {
                 const main = document.querySelector('main');
                 main.querySelectorAll('[data-figure], [data-live], select, option, script, style').forEach(e => e.remove());
@@ -66,7 +95,7 @@ def page_text(root: str, results_rel: str) -> tuple[str, list[str]]:
             }""")
             b.close()
             httpd.shutdown()
-    return text, errors
+    return text, cells, errors
 
 
 def tokens(text: str) -> set[str]:
@@ -111,17 +140,24 @@ def main(argv=None) -> int:
     results = json.loads(rj.read_text())
     root = str(cfg.root)
     rel = os.path.relpath(rj, cfg.root / "replay")
-    text, errors = page_text(root, rel)
+    text, cells, errors = page_text(root, rel)
+    wrong = check_bound(cells, results)
+    if not cells:
+        wrong.append("no bound table cells found")
     missing = check(text, results)
-    n = len([t for t in TOKEN.findall(text) if any(c.isdigit() for c in t)])
     if errors:
         print("page errors:\n  " + "\n  ".join(errors))
+    if wrong:
+        print("FAIL: table cells that do not match their field:\n  " + "\n  ".join(wrong))
+        return 1
     if missing:
         print(f"FAIL: {len(missing)} numbers on the page are not in {rj.name}:")
         for m in missing:
             print(f"  {m}")
         return 1
-    print(f"PASS: all {n} numeric tokens on the page appear in {rj.name}" + ("" if not errors else " (with page errors)"))
+    if not errors:
+        print(f"PASS: {len(cells)} table cells match their exact field; "
+              f"all {len(tokens(text))} distinct numeric tokens on the page exist in {rj.name}")
     return 1 if errors else 0
 
 

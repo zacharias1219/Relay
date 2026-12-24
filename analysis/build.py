@@ -26,6 +26,14 @@ from relay.config import Config
 from relay.tasks import task_number
 
 
+# Policy-table columns, in order: results.json key -> label.
+POLICY_COLUMNS = {
+    "solved_display": "Solved", "pass_rate": "Pass rate", "cost_per_solved": "Cost per solved task",
+    "latency_p50": "Latency p50", "latency_p95": "Latency p95", "wall_p50": "Wall clock p50",
+    "wall_p95": "Wall clock p95", "escalation_rate": "Escalation rate", "calls_per_task": "Calls per task",
+}
+
+
 def _order(ids):
     return sorted(ids, key=task_number)
 
@@ -361,7 +369,10 @@ def write_tables(results: dict, tables_dir: Path) -> None:
         (tables_dir / "repricing.md").write_text("\n".join(lines) + "\n")
 
     f = results["failures"]
-    lines = ["# Failure gallery", "", "## Tasks every policy fails", ""]
+    lines = ["# Failure gallery", ""]
+    for x in results["notices"]:
+        lines += [f"> **{x['title']}.** {x['text']}", ""]
+    lines += ["## Tasks every policy fails", ""]
     lines += [f"- {x['task_id']} ({x['bug_type']}): {x['likely_reason']}" for x in f["all_fail"]] or ["- none"]
     lines += ["", f"## P3 escalated and still failed ({f['p3_escalated_failed']['count']} tasks, "
                   f"{f['p3_escalated_failed']['tokens_display']} tokens, {f['p3_escalated_failed']['cost_display']} wasted)", ""]
@@ -476,8 +487,11 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
         "policies": pol,
         "paired": paired,
         "repricing": repricing(runs, primary, config, B, level, seed),
+        "policy_columns": POLICY_COLUMNS,
         "notices": annotations["notices"],
         "n_runs_display": str(len(runs)),
+        "tokens_estimated_backends": sorted({c["backend"] for r in primary.values() for t in r.tasks.values()
+                                             for c in t.calls if c["tokens_estimated"]}),
         "tasks": grid,
         "failures": fails,
         "task_code": code,

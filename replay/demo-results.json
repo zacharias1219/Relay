@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-11-12T09:37:26+00:00",
+ "generated_at": "2026-12-24T18:32:47+00:00",
  "synthetic": true,
  "config": {
   "path": "config.demo.yaml",
@@ -21,7 +21,7 @@
     "kind": "sim",
     "model_id": "sim-local-7b",
     "role": "cheapest first attempt",
-    "runs_on": "your laptop via llama.cpp server",
+    "runs_on": "a llama.cpp server on this machine (host under \"hardware\")",
     "price_per_mtok": {
      "input": 0.0,
      "output": 0.0
@@ -41,12 +41,12 @@
     },
     "price_display": "$0.0750 in / $0.300 out per 1M tokens",
     "limits": {
-     "rpm": 30,
-     "rpd": 1000,
+     "rpm": 10,
+     "rpd": 100,
      "tpm": 8000,
      "tpd": 200000
     },
-    "limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+    "limits_display": "10 RPM, 100 RPD, 8,000 TPM, 200,000 TPD"
    },
    "groq-large": {
     "kind": "sim",
@@ -59,12 +59,12 @@
     },
     "price_display": "$0.150 in / $0.600 out per 1M tokens",
     "limits": {
-     "rpm": 30,
-     "rpd": 1000,
+     "rpm": 10,
+     "rpd": 100,
      "tpm": 8000,
      "tpd": 200000
     },
-    "limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+    "limits_display": "10 RPM, 100 RPD, 8,000 TPM, 200,000 TPD"
    }
   },
   "policies": {
@@ -85,7 +85,8 @@
     "description": "no diagnosis; patch on local-small, verify, then escalate to groq-small, then groq-large"
    }
   },
-  "groq_sample_limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+  "prices_as_of": "2026-11-12",
+  "groq_sample_limits_display": "30 RPM, 1,000 RPD, 8,000 TPM and 200,000 TPD at the first live run, since cut to 10 RPM and 100 RPD"
  },
  "runs": [
   {
@@ -1077,6 +1078,25 @@
    "verdict": "no detectable difference at n = 40",
    "dropped_resamples": 0
   }
+ ],
+ "repricing": [],
+ "policy_columns": {
+  "solved_display": "Solved",
+  "pass_rate": "Pass rate",
+  "cost_per_solved": "Cost per solved task",
+  "latency_p50": "Latency p50",
+  "latency_p95": "Latency p95",
+  "wall_p50": "Wall clock p50",
+  "wall_p95": "Wall clock p95",
+  "escalation_rate": "Escalation rate",
+  "calls_per_task": "Calls per task"
+ },
+ "notices": [],
+ "n_runs_display": "4",
+ "tokens_estimated_backends": [
+  "groq-large",
+  "groq-small",
+  "local-small"
  ],
  "tasks": [
   {
@@ -13238,59 +13258,85 @@
   ],
   "plainly_wrong": {
    "confirmed": [],
-   "candidates": [],
+   "candidates": [
+    {
+     "task_id": "HumanEvalFix/63",
+     "code_hash": "75f5cd04a0cef34b31a84ac934c6822645e5225c09b4974fe0046ee9c03ad10f",
+     "policies": [
+      "P0",
+      "P1",
+      "P2",
+      "P3"
+     ],
+     "checked": 12,
+     "disagreements": 1,
+     "display": "1/12",
+     "examples": [
+      {
+       "args": "(27,)",
+       "reference": "2555757",
+       "patch": "timeout:None"
+      }
+     ]
+    }
+   ],
+   "dismissed": [],
    "probed_patches": 40,
    "probed_display": "40"
   }
  },
  "task_code": {
-  "HumanEvalFix/159": {
-   "buggy": "def eat(number, need, remaining):\n    if(need <= remaining):\n        return [ number + need , number + remaining-need ]\n    else:\n        return [ number + need + remaining , 0]\n",
-   "reference": "def eat(number, need, remaining):\n    if(need <= remaining):\n        return [ number + need , remaining-need ]\n    else:\n        return [ number + remaining , 0]\n"
-  },
-  "HumanEvalFix/62": {
-   "buggy": "def derivative(xs: list):\n    return [(i * x) for i, x in enumerate(xs)]\n",
-   "reference": "def derivative(xs: list):\n    return [(i * x) for i, x in enumerate(xs)][1:]\n"
-  },
-  "HumanEvalFix/8": {
-   "buggy": "from typing import List, Tuple\n\n\ndef sum_product(numbers: List[int]) -> Tuple[int, int]:\n    sum_value = 0\n    prod_value = 0\n\n    for n in numbers:\n        sum_value += n\n        prod_value *= n\n    return sum_value, prod_value\n",
-   "reference": "from typing import List, Tuple\n\n\ndef sum_product(numbers: List[int]) -> Tuple[int, int]:\n    sum_value = 0\n    prod_value = 1\n\n    for n in numbers:\n        sum_value += n\n        prod_value *= n\n    return sum_value, prod_value\n"
-  },
-  "HumanEvalFix/97": {
-   "buggy": "def multiply(a, b):\n    return abs(a % 10) * abs(b % 10) * a * b\n",
-   "reference": "def multiply(a, b):\n    return abs(a % 10) * abs(b % 10)\n"
-  },
   "HumanEvalFix/96": {
    "buggy": "def count_up_to(n):\n    primes = []\n    for i in range(2, n):\n        is_prime = True\n        for j in range(2, i):\n            if j % i == 0:\n                is_prime = False\n                break\n        if is_prime:\n            primes.append(i)\n    return primes\n\n",
    "reference": "def count_up_to(n):\n    primes = []\n    for i in range(2, n):\n        is_prime = True\n        for j in range(2, i):\n            if i % j == 0:\n                is_prime = False\n                break\n        if is_prime:\n            primes.append(i)\n    return primes\n\n"
-  },
-  "HumanEvalFix/111": {
-   "buggy": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=1\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n",
-   "reference": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=0\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n"
-  },
-  "HumanEvalFix/4": {
-   "buggy": "from typing import List\n\n\ndef mean_absolute_deviation(numbers: List[float]) -> float:\n    mean = sum(numbers) / len(numbers)\n    return sum(abs(x - mean) for x in numbers) / mean\n",
-   "reference": "from typing import List\n\n\ndef mean_absolute_deviation(numbers: List[float]) -> float:\n    mean = sum(numbers) / len(numbers)\n    return sum(abs(x - mean) for x in numbers) / len(numbers)\n"
-  },
-  "HumanEvalFix/126": {
-   "buggy": "def is_sorted(lst):\n    count_digit = dict([(i, 0) for i in lst])\n    for i in lst:\n        count_digit[i]+=1\n    if all(lst[i-1] <= lst[i] for i in range(1, len(lst))):\n        return True\n    else:\n        return False\n    \n    \n",
-   "reference": "def is_sorted(lst):\n    count_digit = dict([(i, 0) for i in lst])\n    for i in lst:\n        count_digit[i]+=1 \n    if any(count_digit[i] > 2 for i in lst):\n        return False\n    if all(lst[i-1] <= lst[i] for i in range(1, len(lst))):\n        return True\n    else:\n        return False\n    \n    \n"
-  },
-  "HumanEvalFix/155": {
-   "buggy": "def even_odd_count(num):\n    even_count = 0\n    odd_count = 0\n    for i in str(abs(num)):\n        if int(i)%2==0:\n            even_count +=1\n    return (even_count, odd_count)\n",
-   "reference": "def even_odd_count(num):\n    even_count = 0\n    odd_count = 0\n    for i in str(abs(num)):\n        if int(i)%2==0:\n            even_count +=1\n        else:\n            odd_count +=1\n    return (even_count, odd_count)\n"
-  },
-  "HumanEvalFix/77": {
-   "buggy": "def iscube(a):\n    a = abs(a)\n    return int(round(a ** (1. / 3))) == a\n",
-   "reference": "def iscube(a):\n    a = abs(a)\n    return int(round(a ** (1. / 3))) ** 3 == a\n"
   },
   "HumanEvalFix/163": {
    "buggy": "def generate_integers(a, b):\n    lower = max(2, min(a, b))\n    upper = min(8, max(a, b))\n\n    return [i for i in range(lower, upper) if i % 2 == 0]\n",
    "reference": "def generate_integers(a, b):\n    lower = max(2, min(a, b))\n    upper = min(8, max(a, b))\n\n    return [i for i in range(lower, upper+1) if i % 2 == 0]\n"
   },
+  "HumanEvalFix/63": {
+   "buggy": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    if n == 2:\n        return 2\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n",
+   "reference": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 0\n    if n == 2:\n        return 1\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n"
+  },
+  "HumanEvalFix/8": {
+   "buggy": "from typing import List, Tuple\n\n\ndef sum_product(numbers: List[int]) -> Tuple[int, int]:\n    sum_value = 0\n    prod_value = 0\n\n    for n in numbers:\n        sum_value += n\n        prod_value *= n\n    return sum_value, prod_value\n",
+   "reference": "from typing import List, Tuple\n\n\ndef sum_product(numbers: List[int]) -> Tuple[int, int]:\n    sum_value = 0\n    prod_value = 1\n\n    for n in numbers:\n        sum_value += n\n        prod_value *= n\n    return sum_value, prod_value\n"
+  },
+  "HumanEvalFix/126": {
+   "buggy": "def is_sorted(lst):\n    count_digit = dict([(i, 0) for i in lst])\n    for i in lst:\n        count_digit[i]+=1\n    if all(lst[i-1] <= lst[i] for i in range(1, len(lst))):\n        return True\n    else:\n        return False\n    \n    \n",
+   "reference": "def is_sorted(lst):\n    count_digit = dict([(i, 0) for i in lst])\n    for i in lst:\n        count_digit[i]+=1 \n    if any(count_digit[i] > 2 for i in lst):\n        return False\n    if all(lst[i-1] <= lst[i] for i in range(1, len(lst))):\n        return True\n    else:\n        return False\n    \n    \n"
+  },
+  "HumanEvalFix/62": {
+   "buggy": "def derivative(xs: list):\n    return [(i * x) for i, x in enumerate(xs)]\n",
+   "reference": "def derivative(xs: list):\n    return [(i * x) for i, x in enumerate(xs)][1:]\n"
+  },
+  "HumanEvalFix/155": {
+   "buggy": "def even_odd_count(num):\n    even_count = 0\n    odd_count = 0\n    for i in str(abs(num)):\n        if int(i)%2==0:\n            even_count +=1\n    return (even_count, odd_count)\n",
+   "reference": "def even_odd_count(num):\n    even_count = 0\n    odd_count = 0\n    for i in str(abs(num)):\n        if int(i)%2==0:\n            even_count +=1\n        else:\n            odd_count +=1\n    return (even_count, odd_count)\n"
+  },
   "HumanEvalFix/83": {
    "buggy": "def starts_one_ends(n):\n    if n == 1: return 1\n    return 18 * n * (10 ** (n - 2))\n",
    "reference": "def starts_one_ends(n):\n    if n == 1: return 1\n    return 18 * (10 ** (n - 2))\n"
+  },
+  "HumanEvalFix/97": {
+   "buggy": "def multiply(a, b):\n    return abs(a % 10) * abs(b % 10) * a * b\n",
+   "reference": "def multiply(a, b):\n    return abs(a % 10) * abs(b % 10)\n"
+  },
+  "HumanEvalFix/111": {
+   "buggy": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=1\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n",
+   "reference": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=0\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n"
+  },
+  "HumanEvalFix/77": {
+   "buggy": "def iscube(a):\n    a = abs(a)\n    return int(round(a ** (1. / 3))) == a\n",
+   "reference": "def iscube(a):\n    a = abs(a)\n    return int(round(a ** (1. / 3))) ** 3 == a\n"
+  },
+  "HumanEvalFix/4": {
+   "buggy": "from typing import List\n\n\ndef mean_absolute_deviation(numbers: List[float]) -> float:\n    mean = sum(numbers) / len(numbers)\n    return sum(abs(x - mean) for x in numbers) / mean\n",
+   "reference": "from typing import List\n\n\ndef mean_absolute_deviation(numbers: List[float]) -> float:\n    mean = sum(numbers) / len(numbers)\n    return sum(abs(x - mean) for x in numbers) / len(numbers)\n"
+  },
+  "HumanEvalFix/159": {
+   "buggy": "def eat(number, need, remaining):\n    if(need <= remaining):\n        return [ number + need , number + remaining-need ]\n    else:\n        return [ number + need + remaining , 0]\n",
+   "reference": "def eat(number, need, remaining):\n    if(need <= remaining):\n        return [ number + need , remaining-need ]\n    else:\n        return [ number + remaining , 0]\n"
   }
  },
  "profile": [],
@@ -13328,12 +13374,10 @@
  },
  "repro": {
   "command": "make demo-repro",
-  "replay_seconds": 17.7,
-  "total_seconds": 22.0,
-  "total_display": "22 s",
-  "api_calls": 0,
+  "replay_seconds": 20.6,
+  "total_seconds": 25.3,
+  "total_display": "25 s",
   "mismatches": [],
-  "verdict_changes": [],
   "from_replay": true
  },
  "headline": [

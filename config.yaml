@@ -36,7 +36,7 @@ backends:
   local-small:
     kind: llamacpp
     role: cheapest first attempt
-    runs_on: your laptop via llama.cpp server
+    runs_on: a llama.cpp server on this machine (host under "hardware")
     base_url: http://127.0.0.1:8080/v1
     # Label only: llama.cpp serves whatever GGUF you loaded. Keep the
     # quantization in the label so it lands in every trace and cache key.
@@ -60,11 +60,10 @@ backends:
     model_id: openai/gpt-oss-20b
     extra_params: { reasoning_effort: low }
     max_tokens: { diagnose: 1024, patch: 3072, profile: 1024 }
-    # USD per million tokens, list price. Check https://groq.com/pricing
-    # before the first run and update; cost is reported as list-price
-    # equivalent because free-tier usage is free.
+    # USD per million tokens, list price as of `pricing.as_of` below. Every
+    # run is charged at these prices, so runs made on different days compare.
     price_per_mtok: { input: 0.075, output: 0.30 }
-    limits: { rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000 }
+    limits: { rpm: 10, rpd: 100, tpm: 8000, tpd: 200000 }
     timeout_s: 180
   groq-large:
     kind: groq
@@ -75,14 +74,28 @@ backends:
     extra_params: { reasoning_effort: low }
     max_tokens: { diagnose: 1024, patch: 3072, profile: 1024 }
     price_per_mtok: { input: 0.15, output: 0.60 }
-    limits: { rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000 }
+    limits: { rpm: 10, rpd: 100, tpm: 8000, tpd: 200000 }
     timeout_s: 180
 
-# The limits above are placeholders shaped like Groq's published free-tier
-# sample (30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD for text models). Your
-# console limits page (console.groq.com/settings/limits) is the authority:
-# copy your numbers in. The limiter runs at `safety` x these values.
+# List prices change. Costs in the main tables use price_per_mtok above; each
+# scenario recomputes cost per solved task from the same token counts.
+pricing:
+  as_of: 2026-11-12         # the day of the first live run
+  scenarios:
+    - as_of: 2026-12-01
+      source: "Groq model pages (console.groq.com/docs/models), as indexed in December 2026"
+      price_per_mtok:
+        groq-small: { input: 0.17, output: 0.36 }
+        groq-large: { input: 0.33, output: 0.71 }
+
+# Limits: requests/day and tokens/minute were read from Groq's x-ratelimit
+# headers on 2026-12-24 (100 and 8,000); requests/minute and tokens/day come
+# from Groq's rate-limits page. The November runs had 30 RPM and 1,000 RPD;
+# each run's run_meta line records the limits it ran under. Your console page
+# (console.groq.com/settings/limits) is the authority. The limiter runs at
+# `safety` x these values.
 ratelimit:
+  published_sample: "30 RPM, 1,000 RPD, 8,000 TPM and 200,000 TPD at the first live run, since cut to 10 RPM and 100 RPD"
   safety: 0.85
   # What to reserve from the per-minute token bucket before each call.
   # observed: prompt + learned overhead + the 90th-percentile completion size

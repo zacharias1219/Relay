@@ -59,7 +59,7 @@ def test_429_penalty_counts_as_queue_wait():
     c = Clock()
     lim = ModelLimiter("m", rpm=100, clock=c, sleep=c.sleep)
     lim.penalize(7.5)
-    assert lim.wait_penalty() == pytest.approx(7500)
+    assert lim.acquire(0) == pytest.approx(7500)
 
 
 @pytest.mark.parametrize("s,v", [("7.66s", 7.66), ("2m59.56s", 179.56), ("1h2m3s", 3723), ("120ms", 0.12), ("3", 3.0)])
@@ -98,3 +98,46 @@ def test_limiter_uses_learned_reservation():
     lim.learn(100, 3072, 160, 250)
     assert lim.reservation(100, 3072) == 100 + 60 + int(250 * 1.25) + 1
     assert ModelLimiter("m", tpm=6000).reservation(100, 3072) == 3172  # no model: old rule
+
+
+def test_daily_requests_gone_stops_instead_of_sleeping_for_hours():
+    c = Clock()
+    lim = ModelLimiter("m", rpm=30, tpm=8000, rpd=1000, clock=c, sleep=c.sleep)
+    lim.observe_headers({"x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "20h9m36s",
+                         "x-ratelimit-limit-requests": "100"})
+    with pytest.raises(DailyBudgetExhausted):
+        lim.acquire(10)
+    assert c.slept == 0
+
+
+def test_long_retry_after_is_a_daily_limit_not_a_wait():
+    c = Clock()
+    lim = ModelLimiter("m", rpm=30, clock=c, sleep=c.sleep)
+    lim.penalize(3600 * 5)
+    with pytest.raises(DailyBudgetExhausted):
+        lim.acquire(10)
+    assert c.slept == 0
+
+
+def test_bucket_refills_from_clock_zero():
+    from relay.ratelimit import Bucket
+
+    b = Bucket(10, 1.0)
+    b.take(10, 0.0)
+    assert b.wait_for(5, 5.0) == 0.0  # 5 s at 1/s, even though the clock started at 0
+
+
+def test_ledger_shared_between_processes_loses_nothing(tmp_path):
+    a, b = (UsageLedger(tmp_path, clock_date=lambda: "2026-11-12") for _ in range(2))
+    for _ in range(5):
+        a.add("m", 1, 10)
+        b.add("m", 1, 10)
+    assert a.get("m") == b.get("m") == {"requests": 10, "tokens": 100}
+
+
+def test_settle_never_refunds_more_than_was_taken():
+    c = Clock()
+    lim = ModelLimiter("m", tpm=1000, safety=1.0, clock=c, sleep=c.sleep)
+    lim.acquire(5000)  # larger than the bucket: takes 1000
+    lim.settle(5000, 400)
+    assert lim.tok_bucket.level == pytest.approx(600)

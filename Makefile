@@ -15,7 +15,7 @@ setup:           ## install Relay and test deps (use a virtualenv)
 	$(PY) -m pip install -e ".[dev]"
 
 test:            ## unit and end-to-end tests (offline, no API key)
-	$(PY) -m pytest -q
+	$(PY) -m pytest -q -n auto
 
 data:            ## download HumanEvalFix once, check it in the sandbox, freeze the 40-task sample
 	$(RELAY) data

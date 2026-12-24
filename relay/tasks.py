@@ -18,6 +18,11 @@ from relay.sandbox import Sandbox
 REQUIRED = ("task_id", "declaration", "buggy_solution", "canonical_solution", "test", "entry_point")
 
 
+def task_number(task_id: str) -> int:
+    """Sort key: 'HumanEvalFix/12' -> 12."""
+    return int(task_id.split("/")[-1])
+
+
 def relay_task_id(source_id: str) -> str:
     """'Python/12' -> 'HumanEvalFix/12'."""
     return "HumanEvalFix/" + source_id.split("/")[-1]
@@ -59,7 +64,7 @@ def load_all(data_file: Path) -> dict[str, dict]:
 
 
 def check_eligible(tasks: dict[str, dict], sandbox: Sandbox) -> dict[str, dict]:
-    """Keep tasks whose buggy code fails and whose reference passes in our sandbox."""
+    """Report, for every task, whether its buggy code fails and its reference passes in our sandbox."""
     report = {}
     for tid, t in tasks.items():
         bug = sandbox.run(t["declaration"] + t["buggy_solution"], t)
@@ -69,10 +74,10 @@ def check_eligible(tasks: dict[str, dict], sandbox: Sandbox) -> dict[str, dict]:
 
 
 def select(eligible_ids: list[str], n: int, seed: int) -> list[str]:
-    ids = sorted(eligible_ids, key=lambda s: int(s.split("/")[-1]))
+    ids = sorted(eligible_ids, key=task_number)
     rng = random.Random(seed)
     picked = rng.sample(ids, n)
-    return sorted(picked, key=lambda s: int(s.split("/")[-1]))
+    return sorted(picked, key=task_number)
 
 
 def load_selected(config) -> dict[str, dict]:

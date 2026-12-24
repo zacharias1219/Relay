@@ -19,6 +19,8 @@ from relay.backends import estimate_tokens
 from relay.cache import Cache
 from relay.config import Config
 from relay.ratelimit import ModelLimiter, UsageModel
+from relay.tasks import task_number
+from relay.trace import sha256_text
 
 
 class Clock:
@@ -35,30 +37,29 @@ class Clock:
 def simulate(config: Config, mode: str, safety: float | None = None) -> dict[str, float]:
     """Total queue wait in seconds per run."""
     prompts = {}
-    from relay.trace import sha256_text
     for e in Cache(config.path("cache_dir")).iter_entries():
         prompts[sha256_text(e["request"]["prompt"])] = e["request"]["prompt"]
     safety = float(config["ratelimit"].get("safety", 0.85)) if safety is None else safety
-    res = config["ratelimit"].get("reserve") or {}
-    um = UsageModel(None, float(res.get("quantile", 0.9)), float(res.get("margin", 1.25)),
-                    int(res.get("min_observations", 3))) if mode == "observed" else None
+    um = UsageModel.from_config(config) if mode == "observed" else None
     out = {}
     for run in sorted(load_runs(config.path("traces_dir")), key=lambda r: r.run_id):
         clock = Clock()
         lims = {}
-        for bid, b in config.backends.items():
+        for bid, b in run.meta["backends"].items():  # the limits that applied to that run
             if b.get("limits"):
                 lim = b["limits"]
                 lims[bid] = ModelLimiter(b["model_id"], rpm=lim.get("rpm"), tpm=lim.get("tpm"), safety=safety,
                                          clock=clock, sleep=clock.sleep, usage_model=um)
         wait = 0.0
-        for tid in sorted(run.tasks, key=lambda s: int(s.split("/")[-1])):
+        for tid in sorted(run.tasks, key=task_number):
             row = run.tasks[tid]
             for v in row.verifies:
                 clock.t += v["verify"]["test_ms"] / 1000
             for c in row.calls:
+                if c["cache_hit"]:  # took no real time and never reached the API
+                    continue
                 lim = lims.get(c["backend"])
-                if lim is not None and not c["cache_hit"]:  # cache hits never reached the API
+                if lim is not None:
                     pe = estimate_tokens(prompts.get(c["prompt_hash"], ""))
                     mt = config.max_tokens(c["stage"], c["backend"])
                     est = lim.reservation(pe, mt)

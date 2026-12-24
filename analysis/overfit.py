@@ -1,7 +1,7 @@
 """Overfit probe: does a passing patch agree with the reference off the test inputs?
 
-HumanEvalFix shows the model the same tests that verify it, so a patch can pass
-by special-casing what the tests check. For every passing patch we take the
+The failing assertion is quoted in the prompt and the same tests verify the
+patch, so a patch can pass by special-casing what the tests check. For every passing patch we take the
 argument tuples the tests call the function with, perturb them (ints +-1,
 strings and lists reversed or extended, ...) and compare the patch with the
 reference solution in the sandbox. Disagreements on inputs the reference
@@ -15,7 +15,7 @@ import ast
 import json
 import random
 
-from relay.sandbox import SOCKET_GUARD, Sandbox
+from relay.sandbox import SOCKET_GUARD, Sandbox, task_imports
 
 MAX_INPUTS = 40
 
@@ -148,10 +148,9 @@ def probe(sandbox: Sandbox, task: dict, patch_code: str, seed: int) -> dict | No
     if not inputs:
         return None
     ref = task["declaration"] + task["canonical_solution"]
-    imports = "\n".join(l for l in task["declaration"].splitlines() if l.startswith(("import ", "from ")))
     program = SOCKET_GUARD + PROBE_TEMPLATE.format(
-        ref=ref, cand=imports + "\n" + patch_code, entry=task["entry_point"], inputs=repr(inputs))
-    rc, out, err, _ = sandbox.run_program(program, timeout_s=max(sandbox.timeout_s, 30))
+        ref=ref, cand=task_imports(task) + "\n" + patch_code, entry=task["entry_point"], inputs=repr(inputs))
+    rc, out, err, _ = sandbox.run_program(program, timeout_s=max(sandbox.timeout_s, 30))  # up to 40 inputs x 0.5 s, twice
     if rc != 0:
         return {"checked": 0, "disagreements": 0, "examples": [], "error": err.strip()[-200:]}
     try:

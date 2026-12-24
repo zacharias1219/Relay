@@ -34,7 +34,6 @@ def load_raw(path: str | os.PathLike) -> dict:
     if parent:
         base = load_raw(p.parent / parent)
         raw = _deep_merge(base, raw)
-    raw.setdefault("_path", str(p))
     raw["_path"] = str(p)
     return raw
 
@@ -79,8 +78,13 @@ class Config:
         p = self.backend(backend_id).get("price_per_mtok") or {}
         return float(p.get("input", 0.0)), float(p.get("output", 0.0))
 
-    def cost_usd(self, backend_id: str, prompt_tokens: int, completion_tokens: int) -> float:
-        pin, pout = self.price(backend_id)
+    def cost_usd(self, backend_id: str, prompt_tokens: int, completion_tokens: int,
+                 prices: dict[str, dict] | None = None) -> float:
+        """List price of one call, under the configured prices or another price list."""
+        if prices and backend_id in prices:
+            pin, pout = float(prices[backend_id]["input"]), float(prices[backend_id]["output"])
+        else:
+            pin, pout = self.price(backend_id)
         return round((prompt_tokens * pin + completion_tokens * pout) / 1e6, 10)
 
     def max_tokens(self, stage: str, backend_id: str | None = None) -> int:

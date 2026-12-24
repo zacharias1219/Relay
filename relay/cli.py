@@ -67,8 +67,8 @@ def cmd_models(args, config: Config) -> int:
 
 def cmd_smoke(args, config: Config) -> int:
     """M0 exit test."""
-    from relay.runner import _call, RunContext
-    from relay.trace import TraceWriter, new_uid, read_traces, validate_record
+    from relay.runner import RunContext, call_model
+    from relay.trace import TraceWriter, new_uid, read_traces
     from relay.ratelimit import UsageLedger, build_limiters
     from relay.sandbox import Sandbox
 
@@ -89,9 +89,8 @@ def cmd_smoke(args, config: Config) -> int:
         common = {"run_id": ctx.run_id, "task_id": "smoke", "task_run_uid": new_uid(), "policy": "smoke"}
         try:
             for attempt in (1, 2):
-                # reasoning models spend hidden tokens first, so give them their profile budget
-                mt = config.max_tokens("profile", bid) if (config.backend(bid).get("max_tokens") or {}).get("profile") else 16
-                res, rec = _call(ctx, common, bid, "diagnose", attempt, prompt, mt)
+                res, rec = call_model(ctx, common, bid, "diagnose", attempt, prompt,
+                                      config.max_tokens("profile", bid))
                 writer.write(rec)
                 print(f"{bid:<12} attempt {attempt}: cache_hit={rec['cache_hit']} total_ms={rec['total_ms']} "
                       f"tokens={rec['prompt_tokens']}+{rec['completion_tokens']} text={res.text.strip()[:40]!r}")
@@ -165,26 +164,35 @@ def cmd_run(args, config: Config) -> int:
     return 0
 
 
-def _final_attempts(path: Path) -> dict[str, list[tuple]]:
-    """task_id -> [(stage, attempt, backend, output_hash, passed)] for its completed execution."""
-    from relay.trace import read_traces
+# What a replayed call must reproduce exactly. Cost is absent because the analysis
+# recomputes it from tokens; test verdicts are compared separately.
+_REPLAYED = ("stage", "attempt", "backend", "model_id", "prompt_hash", "output_hash", "prompt_tokens",
+             "completion_tokens", "ttft_ms", "total_ms", "queue_wait_ms", "finish_reason")
 
-    recs = list(read_traces(path))
-    done_uids = {r["task_run_uid"]: r["task_id"] for r in recs if r["record"] == "task_end"}
-    out: dict[str, list[tuple]] = {}
-    for r in recs:
-        if r["record"] == "call" and r["task_run_uid"] in done_uids:
-            v = r.get("verify") or {}
-            out.setdefault(r["task_id"], []).append(
-                (r["stage"], r["attempt"], r["backend"], r["output_hash"], v.get("passed")))
-    for tid in done_uids.values():
-        out.setdefault(tid, [])
-    return out
+
+def compare_runs(original, replayed) -> list[str]:
+    """Every way a replayed run differs from its stored trace (empty means identical)."""
+    problems = [f"{t}: listed in run_meta but never completed"
+                for t in original.meta["task_ids"] if t not in original.tasks]
+    for tid, row in original.tasks.items():
+        other = replayed.tasks.get(tid)
+        if other is None or len(other.calls) != len(row.calls):
+            problems.append(f"{tid}: a different number of model calls")
+            continue
+        for c, d in zip(row.calls, other.calls):
+            diff = [k for k in _REPLAYED if c.get(k) != d.get(k)]
+            if diff:
+                problems.append(f"{tid} {c['stage']} {c['attempt']}: {', '.join(diff)} differ from the cached reply")
+            elif c.get("verify") and c["verify"]["passed"] != d["verify"]["passed"]:
+                problems.append(f"{tid} patch {c['attempt']}: trace says passed={c['verify']['passed']}, "
+                                f"re-running the tests says {d['verify']['passed']}")
+    return problems
 
 
 def cmd_repro(args, config: Config) -> int:
     """Replay every stored run from the cache (zero API calls) and rebuild every table and figure."""
-    from relay.runner import read_meta, run_policy
+    from analysis.data import load_run
+    from relay.runner import run_policy
     from relay.tasks import load_all
 
     os.environ["RELAY_OFFLINE"] = "1"
@@ -199,37 +207,26 @@ def cmd_repro(args, config: Config) -> int:
     if repro_dir.exists():
         shutil.rmtree(repro_dir)
     all_tasks = load_all(config.path("data_file"))
-    problems = []
-    warnings = []
+    problems: list[str] = []
     for path in runs:
-        meta = read_meta(path)
-        if not meta:
-            problems.append(f"{path.name}: no run_meta line")
-            continue
-        tasks = {tid: all_tasks[tid] for tid in meta["task_ids"]}
-        orig = _final_attempts(path)
-        tasks = {tid: t for tid, t in tasks.items() if tid in orig}  # only tasks the run completed
+        original = load_run(path)
+        meta = original.meta
+        recorded = {(tid, v["attempt"]): v["verify"]["stderr_tail"]
+                    for tid, row in original.tasks.items() for v in row.verifies}
+        recorded |= {(tid, c["attempt"]): c["verify"]["stderr_tail"]
+                     for tid, row in original.tasks.items() for c in row.patch_calls}
         try:
-            run_policy(config, meta["policy"], tasks, run_id=meta["run_id"], replay=True,
-                       temperature=meta["temperature"], rep=meta.get("rep", 0), out_dir=repro_dir, quiet=True)
+            run_policy(config, meta["policy"], {tid: all_tasks[tid] for tid in original.tasks},
+                       run_id=meta["run_id"], replay=True, temperature=meta["temperature"], rep=meta.get("rep", 0),
+                       out_dir=repro_dir, quiet=True, recorded_output=recorded)
         except CacheMiss as e:
             print(f"REPRO FAILED: {path.name}: {e}", file=sys.stderr)
             return 3
-        again = _final_attempts(repro_dir / path.name)
-        for tid, seq in orig.items():
-            seq2 = again.get(tid)
-            strip = lambda s: [x[:4] for x in s]  # noqa: E731
-            if seq2 is None or strip(seq) != strip(seq2):
-                problems.append(f"{path.name} {tid}: replayed call sequence differs from the trace")
-            elif [x[4] for x in seq] != [x[4] for x in seq2]:
-                warnings.append(f"{path.name} {tid}: a test verdict changed on replay (flaky or timing-bound test)")
-        print(f"replayed {path.name} ({meta['policy']}, {len(orig)} tasks): "
-              f"{'ok' if not any(p.startswith(path.name) for p in problems) else 'MISMATCH'}")
+        found = compare_runs(original, load_run(repro_dir / path.name))
+        problems += [f"{path.name} {p}" for p in found]
+        print(f"replayed {path.name} ({meta['policy']}, {len(original.tasks)} tasks): {'MISMATCH' if found else 'ok'}")
     replay_s = time.time() - t0
-    for w in warnings:
-        print(f"warning: {w}")
-    stats = {"replay_seconds": round(replay_s, 1), "runs": [p.name for p in runs], "mismatches": problems,
-             "verdict_changes": warnings, "api_calls": 0}
+    stats = {"replay_seconds": round(replay_s, 1), "runs": [p.name for p in runs], "mismatches": problems}
     build = config.path("repro_dir").parent
     build.mkdir(parents=True, exist_ok=True)
     (build / "repro_stats.json").write_text(json.dumps(stats, indent=2))

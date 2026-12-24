@@ -14,10 +14,15 @@ from __future__ import annotations
 import json
 import os
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+
+
+# A wait longer than this is a daily limit, not a per-minute one: stop and resume later.
+MAX_WAIT_S = 900.0
 
 
 class DailyBudgetExhausted(RuntimeError):
@@ -29,14 +34,14 @@ class Bucket:
     capacity: float
     refill_per_s: float
     level: float = field(default=-1.0)
-    updated: float = 0.0
+    updated: float | None = None
 
     def __post_init__(self):
         if self.level < 0:
             self.level = self.capacity
 
     def refill(self, now: float) -> None:
-        if self.updated:
+        if self.updated is not None:
             self.level = min(self.capacity, self.level + (now - self.updated) * self.refill_per_s)
         self.updated = now
 
@@ -53,42 +58,55 @@ class Bucket:
         self.level -= min(amount, self.capacity)
 
 
+@contextmanager
+def _locked(path: Path | None):
+    """Hold an exclusive lock beside `path` (no-op without a path, or off POSIX)."""
+    if path is None:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        try:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except ImportError:
+            pass
+        yield
+
+
 class UsageLedger:
     """Per-day (UTC) usage per model, persisted as JSON under the state dir."""
 
     def __init__(self, state_dir: str | os.PathLike | None, clock_date: Callable[[], str] | None = None):
         self.state_dir = Path(state_dir) if state_dir else None
         self._date = clock_date or (lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-        self._mem: dict[str, dict[str, dict[str, int]]] = {}
+        self._mem: dict[str, dict[str, dict[str, int]]] = {}  # only used without a state dir
 
     def _file(self, day: str) -> Path | None:
         return self.state_dir / f"usage-{day}.json" if self.state_dir else None
 
     def _load(self, day: str) -> dict[str, dict[str, int]]:
-        if day in self._mem:
-            return self._mem[day]
-        data: dict[str, dict[str, int]] = {}
         f = self._file(day)
-        if f and f.exists():
-            data = json.loads(f.read_text())
-        self._mem[day] = data
-        return data
+        if f is None:
+            return self._mem.setdefault(day, {})
+        return json.loads(f.read_text()) if f.exists() else {}
 
     def get(self, model: str) -> dict[str, int]:
         return dict(self._load(self._date()).get(model, {"requests": 0, "tokens": 0}))
 
     def add(self, model: str, requests: int, tokens: int) -> None:
         day = self._date()
-        data = self._load(day)
-        m = data.setdefault(model, {"requests": 0, "tokens": 0})
-        m["requests"] += requests
-        m["tokens"] += tokens
         f = self._file(day)
-        if f:
-            f.parent.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=1))
-            os.replace(tmp, f)
+        with _locked(f):  # several runs may share one day's budget
+            data = self._load(day)
+            m = data.setdefault(model, {"requests": 0, "tokens": 0})
+            m["requests"] += requests
+            m["tokens"] += tokens
+            if f:
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, indent=1))
+                os.replace(tmp, f)
 
 
 class UsageModel:
@@ -119,6 +137,15 @@ class UsageModel:
                 self.data = json.loads(self.path.read_text())
             except (ValueError, OSError):
                 self.data = {}
+
+    @classmethod
+    def from_config(cls, config, state_dir=None) -> "UsageModel | None":
+        """The configured model, or None when `reserve.mode` is `max_tokens`."""
+        r = config["ratelimit"].get("reserve") or {}
+        if r.get("mode", "observed") != "observed":
+            return None
+        return cls(state_dir, quantile=float(r.get("quantile", 0.9)), margin=float(r.get("margin", 1.25)),
+                   min_observations=int(r.get("min_observations", 3)), window=int(r.get("window", 50)))
 
     @staticmethod
     def _key(model: str, max_tokens: int) -> str:
@@ -208,6 +235,9 @@ class ModelLimiter:
                 waits.append(self.req_bucket.wait_for(1, now))
             if self.tok_bucket:
                 waits.append(self.tok_bucket.wait_for(est_tokens, now))
+            if waits[0] > MAX_WAIT_S:
+                raise DailyBudgetExhausted(
+                    f"{self.model}: the provider asks for a {waits[0] / 3600:.1f} h wait, so a daily limit is used up")
             w = max(waits)
             if w <= 1e-9:
                 break
@@ -225,19 +255,13 @@ class ModelLimiter:
         if self.tok_bucket:
             now = self.clock()
             self.tok_bucket.refill(now)
-            self.tok_bucket.level = min(self.tok_bucket.capacity, self.tok_bucket.level + est_tokens - actual_tokens)
+            taken = min(est_tokens, self.tok_bucket.capacity)  # what `take` really removed
+            self.tok_bucket.level = min(self.tok_bucket.capacity, self.tok_bucket.level + taken - actual_tokens)
         self.ledger.add(self.model, 1, actual_tokens)
 
     def penalize(self, retry_after_s: float) -> None:
-        """A 429 arrived: hold every request to this model for retry_after_s."""
+        """A 429 arrived: `acquire` holds every request to this model for retry_after_s."""
         self.blocked_until = max(self.blocked_until, self.clock() + max(0.0, retry_after_s))
-
-    def wait_penalty(self) -> float:
-        """Sleep out any 429 penalty. Returns ms waited."""
-        w = max(0.0, self.blocked_until - self.clock())
-        if w > 0:
-            self.sleep(w)
-        return w * 1000.0
 
     def observe_headers(self, headers: dict[str, str]) -> None:
         """Respect Groq's x-ratelimit-* headers when they are tighter than our buckets."""
@@ -303,16 +327,8 @@ def parse_duration(s: str | None) -> float:
 
 
 def build_limiters(config, ledger: UsageLedger | None = None) -> dict[str, ModelLimiter]:
-    rl = config["ratelimit"]
-    safety = float(rl.get("safety", 0.85))
-    res = rl.get("reserve") or {}
-    usage_model = None
-    if res.get("mode", "observed") == "observed":
-        state = ledger.state_dir if ledger is not None else None
-        usage_model = UsageModel(state, quantile=float(res.get("quantile", 0.9)),
-                                 margin=float(res.get("margin", 1.25)),
-                                 min_observations=int(res.get("min_observations", 3)),
-                                 window=int(res.get("window", 50)))
+    safety = float(config["ratelimit"].get("safety", 0.85))
+    usage_model = UsageModel.from_config(config, ledger.state_dir if ledger else None)
     out = {}
     for bid, b in config.backends.items():
         lim = b.get("limits")

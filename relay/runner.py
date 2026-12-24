@@ -11,7 +11,6 @@ spread across several days of free-tier budget.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -45,10 +44,13 @@ class RunContext:
     writer: TraceWriter
     temperature: float = 0.0
     rep: int = 0
-    log: Any = field(default=None)
+    quiet: bool = False
+    # Replay only: the test output each prompt was built from, by (task_id, attempt).
+    # Tracebacks differ between Python versions, so re-run output would change the prompts.
+    recorded_output: dict[tuple[str, int], str] = field(default_factory=dict)
 
     def say(self, msg: str) -> None:
-        if self.log is not False:
+        if not self.quiet:
             print(msg, file=sys.stderr, flush=True)
 
 
@@ -60,9 +62,16 @@ class TaskOutcome:
     backends: list[str]
 
 
-def next_run_id(traces_dir: Path) -> str:
+def claim_run_id(traces_dir: Path) -> str:
+    """Take the next free rNNN by creating its file, so two runs started together never share one."""
     nums = [int(m.group(1)) for p in traces_dir.glob("r*.jsonl") if (m := re.fullmatch(r"r(\d+)\.jsonl", p.name))]
-    return f"r{(max(nums) + 1 if nums else 1):03d}"
+    n = max(nums, default=0) + 1
+    while True:
+        try:
+            (traces_dir / f"r{n:03d}.jsonl").touch(exist_ok=False)
+            return f"r{n:03d}"
+        except FileExistsError:
+            n += 1
 
 
 def completed_tasks(path: Path) -> set[str]:
@@ -80,15 +89,12 @@ def read_meta(path: Path) -> dict | None:
     return None
 
 
-def _call(ctx: RunContext, common: dict, backend_id: str, stage: str, attempt: int,
+def call_model(ctx: RunContext, common: dict, backend_id: str, stage: str, attempt: int,
           prompt: str, max_tokens: int) -> tuple[GenResult, dict]:
     b = ctx.backends[backend_id]
 
     def do() -> GenResult:
-        out = b.generate(prompt, max_tokens)
-        r = out.result
-        r.queue_wait_ms = round(out.queue_wait_ms, 1)
-        return r
+        return b.generate(prompt, max_tokens)
 
     res, hit = ctx.cache.fetch(backend_id, b.model_id, prompt, b.params(max_tokens, ctx.rep), do)
     rec = {
@@ -135,7 +141,7 @@ def run_task(ctx: RunContext, task: dict) -> TaskOutcome:
     # Verify the buggy code first: its failing output is the diagnose input.
     v0 = stages.verify(ctx.sandbox, code0, task)
     ctx.writer.write({"record": "verify", **common, "stage": "verify", "attempt": 0, "verify": v0.to_dict()})
-    test_output = v0.stderr_tail
+    test_output = ctx.recorded_output.get((task["task_id"], 0), v0.stderr_tail)
 
     calls = 0
     used: list[str] = []
@@ -144,7 +150,7 @@ def run_task(ctx: RunContext, task: dict) -> TaskOutcome:
 
     b = ctx.policy.route("diagnose", state)
     if b:
-        res, rec = _call(ctx, common, b, "diagnose", 1, stages.diagnose_prompt(code0, test_output, max_out),
+        res, rec = call_model(ctx, common, b, "diagnose", 1, stages.diagnose_prompt(code0, test_output, max_out),
                          cfg.max_tokens("diagnose", b))
         calls += 1
         used.append(b)
@@ -160,18 +166,17 @@ def run_task(ctx: RunContext, task: dict) -> TaskOutcome:
         if calls >= max_calls:
             raise TooManyCalls(f"{task['task_id']}: policy {ctx.policy.id} asked for call {calls + 1} > {max_calls}")
         prompt = stages.patch_prompt(code0, test_output, diagnosis, previous, max_out, max_diag)
-        res, rec = _call(ctx, common, b, "patch", state.attempt, prompt, cfg.max_tokens("patch", b))
+        res, rec = call_model(ctx, common, b, "patch", state.attempt, prompt, cfg.max_tokens("patch", b))
         calls += 1
         used.append(b)
         code = stages.extract_code(res.text, entry)
         v = stages.verify(ctx.sandbox, code, task)
         rec["verify"] = v.to_dict()
         ctx.writer.write(rec)
-        state.history.append({"backend": b, "passed": v.passed, "status": v.status})
         if v.passed:
             passed = True
             break
-        previous = (code or "", v.stderr_tail)
+        previous = (code or "", ctx.recorded_output.get((task["task_id"], state.attempt), v.stderr_tail))
         state.attempt += 1
 
     ctx.writer.write({
@@ -183,10 +188,11 @@ def run_task(ctx: RunContext, task: dict) -> TaskOutcome:
 
 def build_context(config: Config, policy_id: str, run_id: str | None = None, replay: bool = False,
                   temperature: float | None = None, rep: int = 0, out_dir: Path | None = None,
-                  tasks: dict | None = None, quiet: bool = False) -> RunContext:
+                  tasks: dict | None = None, quiet: bool = False,
+                  recorded_output: dict | None = None) -> RunContext:
     traces_dir = out_dir or config.path("traces_dir")
     traces_dir.mkdir(parents=True, exist_ok=True)
-    run_id = run_id or next_run_id(traces_dir)
+    run_id = run_id or claim_run_id(traces_dir)
     temp = float(config["experiment"].get("temperature", 0.0)) if temperature is None else float(temperature)
     if replay:
         os.environ["RELAY_OFFLINE"] = "1"  # belt and braces: network backends refuse to connect
@@ -202,7 +208,8 @@ def build_context(config: Config, policy_id: str, run_id: str | None = None, rep
         writer=TraceWriter(traces_dir / f"{run_id}.jsonl"),
         temperature=temp,
         rep=rep,
-        log=False if quiet else None,
+        quiet=quiet,
+        recorded_output=recorded_output or {},
     )
 
 
@@ -231,6 +238,7 @@ def run_meta(ctx: RunContext, task_ids: list[str], replay: bool) -> dict:
                 "price_per_mtok": b.get("price_per_mtok"),
                 "limits": b.get("limits"),
                 "quantization": b.get("quantization"),
+                "gguf_sha256": b.get("gguf_sha256"),
             }
             for bid, b in cfg.backends.items() if bid in used
         },
@@ -245,8 +253,9 @@ def run_meta(ctx: RunContext, task_ids: list[str], replay: bool) -> dict:
 
 def run_policy(config: Config, policy_id: str, tasks: dict[str, dict], run_id: str | None = None,
                replay: bool = False, temperature: float | None = None, rep: int = 0,
-               out_dir: Path | None = None, limit: int | None = None, quiet: bool = False) -> dict:
-    ctx = build_context(config, policy_id, run_id, replay, temperature, rep, out_dir, tasks, quiet)
+               out_dir: Path | None = None, limit: int | None = None, quiet: bool = False,
+               recorded_output: dict | None = None) -> dict:
+    ctx = build_context(config, policy_id, run_id, replay, temperature, rep, out_dir, tasks, quiet, recorded_output)
     path = ctx.writer.path
     existing = read_meta(path)
     if existing:
@@ -279,7 +288,3 @@ def run_policy(config: Config, policy_id: str, tasks: dict[str, dict], run_id: s
             f"cache hits {ctx.cache.hits}, misses {ctx.cache.misses}")
     return {"run_id": ctx.run_id, "status": "complete", "path": str(path),
             "completed": len(completed_tasks(path)), "cache_hits": ctx.cache.hits, "cache_misses": ctx.cache.misses}
-
-
-def dump(obj) -> str:
-    return json.dumps(obj, indent=2)

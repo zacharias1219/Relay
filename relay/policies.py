@@ -15,14 +15,13 @@ escalation fires only on a real failure.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 
 @dataclass
 class State:
-    attempt: int = 1                      # patch attempt about to run
-    history: list[dict] = field(default_factory=list)
+    attempt: int = 1  # patch attempt about to run
 
 
 Route = Callable[[str, State], "str | None"]

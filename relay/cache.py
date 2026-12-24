@@ -63,11 +63,11 @@ class Cache:
         self.hits = 0
         self.misses = 0
 
-    def _path(self, key: str) -> Path:
+    def path(self, key: str) -> Path:
         return self.root / key[:2] / f"{key}.json"
 
     def get(self, key: str) -> GenResult | None:
-        p = self._path(key)
+        p = self.path(key)
         if not p.exists():
             return None
         with open(p, encoding="utf-8") as f:
@@ -75,7 +75,7 @@ class Cache:
         return GenResult.from_dict(entry["response"])
 
     def put(self, key: str, request: dict[str, Any], result: GenResult) -> None:
-        p = self._path(key)
+        p = self.path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
         entry = {"key": key, "created_at": now_iso(), "request": request, "response": result.to_dict()}
         fd, tmp = tempfile.mkstemp(dir=p.parent, suffix=".tmp")

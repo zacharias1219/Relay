@@ -46,6 +46,9 @@ CALL_FIELDS: dict[str, tuple] = {
     "tokens_estimated": (bool,),
     "cost_usd_list": _NUM,
     "cache_hit": (bool,),
+    "finish_reason": _OPT_STR,
+    "reasoning_tokens": _OPT_NUM,
+    "prompt_hash": (str,),
     "output_hash": (str,),
     "verify": (dict, type(None)),
 }
@@ -166,6 +169,7 @@ class TraceWriter:
     def __init__(self, path: str | os.PathLike):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        _drop_torn_tail(self.path)
 
     def write(self, rec: dict[str, Any]) -> dict[str, Any]:
         rec = {"schema": SCHEMA_VERSION, "ts": now_iso(), **rec}
@@ -178,15 +182,25 @@ class TraceWriter:
         return rec
 
 
+def _drop_torn_tail(path: Path) -> None:
+    """Cut a half-written last line, so the next append starts on a line of its own."""
+    if not path.exists():
+        return
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        os.truncate(path, data.rfind(b"\n") + 1)
+
+
 def read_traces(path: str | os.PathLike, validate: bool = True) -> Iterator[dict[str, Any]]:
     with open(path, encoding="utf-8") as f:
         for lineno, line in enumerate(f, 1):
-            line = line.strip()
-            if not line:
+            if not line.strip():
                 continue
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError as e:  # a torn final line from a crash
+            except json.JSONDecodeError as e:
+                if not line.endswith("\n"):  # torn final line from a crash: that call was never recorded
+                    return
                 raise TraceError(f"{path}:{lineno}: invalid JSON ({e})") from e
             if validate:
                 try:

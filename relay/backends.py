@@ -1,7 +1,7 @@
 """Backend adapters. Every model call in Relay goes through `Backend.generate`.
 
-    generate(prompt, max_tokens) -> GenResult(text, prompt_tokens,
-                                              completion_tokens, ttft_ms, total_ms)
+    generate(prompt, max_tokens) -> GenResult(text, prompt_tokens, completion_tokens,
+                                              ttft_ms, total_ms, queue_wait_ms, ...)
 
 Groq and the llama.cpp server both speak the OpenAI chat-completions protocol,
 so one streaming client serves both with a different base URL. Responses are
@@ -18,7 +18,6 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
 from typing import Any, Callable
 
 from relay.cache import GenResult
@@ -35,12 +34,6 @@ class OfflineError(BackendError):
 
 def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
-
-
-@dataclass
-class CallOutcome:
-    result: GenResult
-    queue_wait_ms: float
 
 
 class Backend:
@@ -62,7 +55,7 @@ class Backend:
             p["extra"] = extra
         return p
 
-    def generate(self, prompt: str, max_tokens: int) -> CallOutcome:
+    def generate(self, prompt: str, max_tokens: int) -> GenResult:
         raise NotImplementedError
 
 
@@ -124,7 +117,7 @@ class OpenAICompatBackend(Backend):
         body.update(self.cfg.get("extra_params") or {})
         return body
 
-    def generate(self, prompt: str, max_tokens: int) -> CallOutcome:
+    def generate(self, prompt: str, max_tokens: int) -> GenResult:
         prompt_est = estimate_tokens(prompt)
         est = self.limiter.reservation(prompt_est, max_tokens) if self.limiter else prompt_est + max_tokens
         queue_ms = 0.0
@@ -132,18 +125,18 @@ class OpenAICompatBackend(Backend):
         while True:
             if self.limiter:
                 queue_ms += self.limiter.acquire(est)
-                queue_ms += self.limiter.wait_penalty()
+            t0 = time.perf_counter()
             try:
                 result, headers = self._stream_once(prompt, max_tokens)
             except _RetryableError as e:
+                queue_ms += (time.perf_counter() - t0) * 1000.0  # a failed attempt is waiting, not model time
                 attempt += 1
                 if attempt > self.max_retries:
                     raise BackendError(f"{self.backend_id}: giving up after {attempt} attempts: {e}") from e
                 wait = e.retry_after if e.retry_after is not None else self.backoff_s * (2 ** (attempt - 1))
                 if self.limiter:
-                    self.limiter.settle(est, 0)  # the rejected request still counted against RPM
-                    self.limiter.penalize(wait)
-                    queue_ms += self.limiter.wait_penalty()
+                    self.limiter.settle(est, 0)  # the failed request still counted against RPM
+                    self.limiter.penalize(wait)  # acquire() waits it out on the next pass
                 else:
                     self._sleep(wait)
                     queue_ms += wait * 1000.0
@@ -153,7 +146,8 @@ class OpenAICompatBackend(Backend):
                 self.limiter.observe_headers(headers)
                 if not result.tokens_estimated:
                     self.limiter.learn(prompt_est, max_tokens, result.prompt_tokens, result.completion_tokens)
-            return CallOutcome(result, queue_ms)
+            result.queue_wait_ms = round(queue_ms, 1)
+            return result
 
     def _stream_once(self, prompt: str, max_tokens: int) -> tuple[GenResult, dict[str, str]]:
         url = f"{self.base_url}/chat/completions"
@@ -180,18 +174,20 @@ class OpenAICompatBackend(Backend):
         parts: list[str] = []
         usage: dict[str, Any] | None = None
         finish: str | None = None
-        for raw in resp.iter_lines(decode_unicode=True):
-            if not raw or not raw.startswith("data:"):
+        done = False
+        for line in self._lines(resp):
+            if not line.startswith("data:"):
                 continue
-            data = raw[5:].strip()
+            data = line[5:].strip()
             if data == "[DONE]":
+                done = True
                 break
             try:
                 chunk = json.loads(data)
             except json.JSONDecodeError:
                 continue
             if chunk.get("error"):
-                raise BackendError(f"{self.backend_id}: stream error {chunk['error']}")
+                raise _RetryableError(f"stream error {chunk['error']}")
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 piece = delta.get("content") or ""
@@ -206,7 +202,10 @@ class OpenAICompatBackend(Backend):
             if u:
                 usage = u
         total_ms = (time.perf_counter() - t0) * 1000.0
-        text = "".join(parts)
+        if not done and finish is None:  # never cache half a reply as if it were the model's answer
+            raise _RetryableError("stream ended before the reply was complete")
+        # Joins surrogate pairs split across chunks; replaces lone ones, which UTF-8 files cannot hold.
+        text = "".join(parts).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         if usage and usage.get("prompt_tokens") is not None:
             pt, ct, est = int(usage["prompt_tokens"]), int(usage.get("completion_tokens") or 0), False
         else:
@@ -217,6 +216,15 @@ class OpenAICompatBackend(Backend):
             rt = details.get("reasoning_tokens", usage.get("reasoning_tokens"))
         return GenResult(text, pt, ct, ttft_ms, total_ms, est, finish_reason=finish,
                          reasoning_tokens=None if rt is None else int(rt)), headers
+
+    @staticmethod
+    def _lines(resp):
+        """Decode the event stream as UTF-8 (the SSE spec), not the charset requests guesses."""
+        try:
+            for raw in resp.iter_lines():
+                yield raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        except Exception as e:  # connection lost mid-reply
+            raise _RetryableError(f"stream interrupted: {e}") from e
 
     def list_models(self) -> list[str]:
         r = self.session.get(f"{self.base_url}/models", headers=self._headers(), timeout=30)
@@ -281,7 +289,7 @@ class SimBackend(Backend):
                 return t
         return None
 
-    def generate(self, prompt: str, max_tokens: int) -> CallOutcome:
+    def generate(self, prompt: str, max_tokens: int) -> GenResult:
         task = self._find_task(prompt)
         ph = hashlib.sha256(prompt.encode()).hexdigest()
         is_diagnose = "root cause" in prompt
@@ -319,8 +327,8 @@ class SimBackend(Backend):
         qcfg = self.sim.get("queue_ms")
         if qcfg and _u01("queue", self.backend_id, ph) < float(qcfg.get("p", 0)):
             q = float(qcfg.get("ms", 0)) * (0.5 + _u01("qms", ph))
-        return CallOutcome(GenResult(text, pt, ct, round(ttft, 1), round(total, 1), True, finish_reason="stop",
-                                     reasoning_tokens=rt), round(q, 1))
+        return GenResult(text, pt, ct, round(ttft, 1), round(total, 1), True, queue_wait_ms=round(q, 1),
+                         finish_reason="stop", reasoning_tokens=rt)
 
 
 def build_backends(config, temperature: float, tasks: dict[str, dict] | None = None, limiters=None) -> dict[str, Backend]:
@@ -334,7 +342,7 @@ def build_backends(config, temperature: float, tasks: dict[str, dict] | None = N
         elif kind in ("groq", "llamacpp", "openai"):
             key = None
             if kind == "groq":
-                key = os.environ.get(b.get("api_key_env", "GROQ_API_KEY"))
+                key = os.environ.get("GROQ_API_KEY")
             out[bid] = OpenAICompatBackend(
                 bid, b, temperature, limiter=limiters.get(bid), api_key=key,
                 max_retries=int(rl.get("max_retries", 6)), backoff_s=float(rl.get("backoff_s", 2.0)),

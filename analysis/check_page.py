@@ -69,9 +69,22 @@ def page_text(root: str, results_rel: str) -> tuple[str, list[str]]:
     return text, errors
 
 
+def tokens(text: str) -> set[str]:
+    out = set()
+    for tok in TOKEN.findall(text):
+        t = tok.strip(STRIP)
+        if t.endswith(("'s", "\u2019s")):
+            t = t[:-2]
+        if any(c.isdigit() for c in t):
+            out.add(t)
+    return out
+
+
 def check(text: str, results: dict) -> list[str]:
-    blob = json.dumps(results, ensure_ascii=False)
-    # JSON escapes newlines and quotes; compare against the unescaped strings too
+    """Tokens on the page that are not whole tokens somewhere in results.json.
+
+    Whole tokens, not substrings: "0.0%" must not pass because "80.0%" exists.
+    """
     flat: list[str] = []
 
     def walk(x):
@@ -86,17 +99,7 @@ def check(text: str, results: dict) -> list[str]:
             flat.append(str(x))
 
     walk(results)
-    hay = blob + "\n" + "\n".join(flat)
-    missing = []
-    for tok in TOKEN.findall(text):
-        t = tok.strip(STRIP)
-        if t.endswith(("'s", "\u2019s")):
-            t = t[:-2]
-        if not t or not any(c.isdigit() for c in t):
-            continue
-        if t not in hay:
-            missing.append(t)
-    return sorted(set(missing))
+    return sorted(tokens(text) - tokens("\n".join(flat)))
 
 
 def main(argv=None) -> int:

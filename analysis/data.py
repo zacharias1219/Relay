@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from relay.config import Config
 from relay.trace import read_traces
 
 
@@ -58,11 +59,6 @@ class TaskRow:
         return sum(c["prompt_tokens"] + c["completion_tokens"] for c in self.calls)
 
     @property
-    def first_patch_backend(self) -> str | None:
-        p = self.patch_calls
-        return p[0]["backend"] if p else None
-
-    @property
     def escalated(self) -> bool:
         """Left its first backend: a retry patch ran on a different backend than the first patch."""
         p = self.patch_calls
@@ -72,15 +68,6 @@ class TaskRow:
     def final_verify(self) -> dict | None:
         p = self.patch_calls
         return p[-1].get("verify") if p else None
-
-    def tokens_by_backend(self) -> dict[str, dict[str, int]]:
-        out: dict[str, dict[str, int]] = {}
-        for c in self.calls:
-            d = out.setdefault(c["backend"], {"prompt": 0, "completion": 0, "calls": 0})
-            d["prompt"] += c["prompt_tokens"]
-            d["completion"] += c["completion_tokens"]
-            d["calls"] += 1
-        return out
 
     def timeline(self) -> list[dict]:
         """Sequential events for the race replay, all durations straight from the trace."""
@@ -159,6 +146,19 @@ def load_run(path: Path) -> Run:
             raise ValueError(f"{path} {tid}: task_end.passed={row.passed} but final verify says {derived}")
         run.tasks[tid] = row
     return run
+
+
+def reprice(runs: list[Run], config: Config, prices: dict[str, dict] | None = None) -> None:
+    """Set every call's cost from its token counts and ONE price list, in place.
+
+    A trace keeps the price that applied when the call was made. Comparing runs
+    made at different prices would compare price lists, not policies, so the
+    analysis charges all of them the same.
+    """
+    for run in runs:
+        for row in run.tasks.values():
+            for c in row.calls:
+                c["cost_usd_list"] = config.cost_usd(c["backend"], c["prompt_tokens"], c["completion_tokens"], prices)
 
 
 def load_runs(traces_dir: Path) -> list[Run]:

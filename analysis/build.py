@@ -9,7 +9,6 @@ import argparse
 import csv
 import json
 import os
-import statistics
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -18,18 +17,17 @@ from pathlib import Path
 import numpy as np
 
 from analysis import figures, fmt
-from analysis.data import Run, load_profiles, load_runs, select_primary
+from analysis.data import Run, load_profiles, load_runs, reprice, select_primary
 from analysis.failures import gallery, load_annotations
 from evalkit import (bootstrap, bootstrap_ratio, paired_bootstrap, paired_bootstrap_ratio, percentile_stat,
                      verdict)
 from relay import policies as policy_defs
 from relay.config import Config
-
-HIGHER_BETTER = {"pass_rate": "higher"}
+from relay.tasks import task_number
 
 
 def _order(ids):
-    return sorted(ids, key=lambda s: int(s.split("/")[-1]))
+    return sorted(ids, key=task_number)
 
 
 def _arrays(run: Run, tids: list[str]) -> dict[str, np.ndarray]:
@@ -44,7 +42,7 @@ def _arrays(run: Run, tids: list[str]) -> dict[str, np.ndarray]:
     }
 
 
-def policy_summary(run: Run, B: int, level: float, seed: int, config: Config) -> dict:
+def policy_summary(run: Run, B: int, level: float, seed: int) -> dict:
     tids = _order(run.tasks)
     a = _arrays(run, tids)
     p = policy_defs.get(run.policy)
@@ -130,6 +128,30 @@ def paired_vs_baseline(primary: dict[str, Run], baseline: str, B: int, level: fl
                 "dropped_resamples": d.get("dropped", 0),
             })
     return out
+
+
+def repricing(runs: list[Run], primary: dict[str, Run], config: Config, B: int, level: float, seed: int) -> list[dict]:
+    """The same token counts under other dated price lists. Leaves the runs at the configured prices."""
+    baseline = config["analysis"].get("baseline_policy", "P0")
+    out = []
+    for sc in (config.get("pricing") or {}).get("scenarios") or []:
+        prices = sc["price_per_mtok"]
+        reprice(runs, config, prices)
+        out.append({
+            "as_of": str(sc["as_of"]), "source": sc.get("source", ""),
+            "prices": {b: _price_display(p) for b, p in prices.items()},
+            "policies": [{k: v for k, v in policy_summary(r, B, level, seed).items()
+                          if k in ("id", "name", "cost_per_solved", "total_cost", "total_cost_display")}
+                         for r in primary.values()],
+            "paired": [d for d in paired_vs_baseline(primary, baseline, B, level, seed)
+                       if d["metric"] == "cost_per_solved"],
+        })
+    reprice(runs, config)
+    return out
+
+
+def _price_display(p: dict) -> str:
+    return f"{fmt.usd(p['input'])} in / {fmt.usd(p['output'])} out per 1M tokens"
 
 
 def profile_table(profiles: list[dict]) -> list[dict]:
@@ -274,8 +296,8 @@ def write_tables(results: dict, tables_dir: Path) -> None:
     pol = results["policies"]
     ci = results["config"]["ci_level_display"]
     lines = [f"| Policy | Solved | Pass rate ({ci} CI) | Cost per solved ({ci} CI) | Latency p50 | Latency p95 | "
-             f"Wall p50 | Escalation | Calls/task |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             f"Wall p50 | Wall p95 | Escalation | Calls/task |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     rows_csv = []
     for p in pol:
         lines.append(
@@ -284,6 +306,7 @@ def write_tables(results: dict, tables_dir: Path) -> None:
             f"{p['latency_p50']['display']} {p['latency_p50']['display_ci']} | "
             f"{p['latency_p95']['display']} {p['latency_p95']['display_ci']} | "
             f"{p['wall_p50']['display']} {p['wall_p50']['display_ci']} | "
+            f"{p['wall_p95']['display']} {p['wall_p95']['display_ci']} | "
             f"{p['escalation_rate']['display']} | {p['calls_per_task']['display']} |")
         rows_csv.append({
             "policy": p["id"], "run_id": p["run_id"], "n": p["n"], "solved": p["solved"],
@@ -295,7 +318,7 @@ def write_tables(results: dict, tables_dir: Path) -> None:
     (tables_dir / "policies.md").write_text("\n".join(lines) + "\n")
     _csv(tables_dir / "policies.csv", rows_csv)
 
-    lines = ["| Comparison | Metric | Difference | 95% CI | Verdict |", "|---|---|---|---|---|"]
+    lines = [f"| Comparison | Metric | Difference | {ci} CI | Verdict |", "|---|---|---|---|---|"]
     for d in results["paired"]:
         lines.append(f"| {d['policy']} vs {d['baseline']} | {d['label']} | {d['diff']['display']} | "
                      f"{d['diff']['display_ci']} | {d['verdict']} |")
@@ -324,6 +347,19 @@ def write_tables(results: dict, tables_dir: Path) -> None:
                          f"{d['tps_p50']} | {d['tps_iqr']} |")
         (tables_dir / "profile.md").write_text("\n".join(lines) + "\n")
 
+    if results["repricing"]:
+        lines = [f"Same token counts, other price lists. Main tables use prices as of {results['config']['prices_as_of']}.", "",
+                 f"| Prices as of | Policy | Cost per solved ({ci} CI) | Paired difference vs {results['config']['baseline']} | Verdict |",
+                 "|---|---|---|---|---|"]
+        for sc in results["repricing"]:
+            diffs = {d["policy"]: d for d in sc["paired"]}
+            for p in sc["policies"]:
+                d = diffs.get(p["id"])
+                lines.append(f"| {sc['as_of']} | {p['id']} {p['name']} | {p['cost_per_solved']['display']} "
+                             f"{p['cost_per_solved']['display_ci']} | "
+                             + (f"{d['diff']['display']} {d['diff']['display_ci']} | {d['verdict']} |" if d else "baseline | |"))
+        (tables_dir / "repricing.md").write_text("\n".join(lines) + "\n")
+
     f = results["failures"]
     lines = ["# Failure gallery", "", "## Tasks every policy fails", ""]
     lines += [f"- {x['task_id']} ({x['bug_type']}): {x['likely_reason']}" for x in f["all_fail"]] or ["- none"]
@@ -331,8 +367,8 @@ def write_tables(results: dict, tables_dir: Path) -> None:
                   f"{f['p3_escalated_failed']['tokens_display']} tokens, {f['p3_escalated_failed']['cost_display']} wasted)", ""]
     lines += [f"- {x['task_id']}: {x['path']}, {x['escalation_tokens_display']} tokens, {x['reason']}"
               for x in f["p3_escalated_failed"]["tasks"]] or ["- none"]
-    lines += ["", "## Small model passed, large model failed", ""]
-    lines += [f"- {x['task_id']}: {', '.join(x['small_winners'])}; P0 failed because {x['large_failure']['reason']}"
+    lines += ["", "## A small model solved what the baseline did not", ""]
+    lines += [f"- {x['task_id']}: {', '.join(x['small_winners'])}; baseline: {x['large_failure']['reason']}"
               for x in f["small_beats_large"]] or ["- none"]
     lines += ["", "## Routing lost to the baseline (task level)", ""]
     lines += [f"- {x['policy']} on {x['task_id']}: {x['reason']} (path {x['path']})" for x in f["routing_losses"]] or ["- none"]
@@ -341,7 +377,9 @@ def write_tables(results: dict, tables_dir: Path) -> None:
     lines += [f"- confirmed: {x['task_id']} ({x['policy']}): {x['note']}" for x in pw["confirmed"]]
     lines += [f"- candidate: {x['task_id']} ({', '.join(x['policies'])}): disagrees with the reference on "
               f"{x['display']} perturbed inputs" for x in pw["candidates"]]
-    if not pw["confirmed"] and not pw["candidates"]:
+    lines += [f"- dismissed by {x['reviewer']}: {x['task_id']} ({', '.join(x['policies'])}), "
+              f"{x['display']} perturbed inputs: {x['note']}" for x in pw["dismissed"]]
+    if not pw["confirmed"] and not pw["candidates"] and not pw["dismissed"]:
         lines.append(f"- none found among {pw['probed_display']} probed passing patches")
     (tables_dir / "failures.md").write_text("\n".join(lines) + "\n")
 
@@ -379,6 +417,7 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
 
     traces_dir = config.path("traces_dir")
     runs = load_runs(traces_dir)
+    reprice(runs, config)
     profiles = load_profiles(traces_dir)
     primary = select_primary(runs, float(config["experiment"].get("temperature", 0.0)))
     a = config["analysis"]
@@ -390,7 +429,7 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
                         "buggy_solution": t["buggy_solution"], "test": t["test"]} for tid, t in all_tasks.items()}
 
     synthetic = any(r.meta.get("synthetic") for r in runs) or config.synthetic
-    pol = [policy_summary(r, B, level, seed, config) for r in primary.values()]
+    pol = [policy_summary(r, B, level, seed) for r in primary.values()]
     paired = paired_vs_baseline(primary, baseline, B, level, seed)
     probes = run_probes(primary, tasks_meta, config)
     annotations = load_annotations(config.path("annotations"))
@@ -400,7 +439,7 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
     gallery_ids = ({x["task_id"] for x in fails["all_fail"]} | {x["task_id"] for x in fails["routing_losses"]}
                    | {x["task_id"] for x in fails["small_beats_large"]}
                    | {x["task_id"] for x in fails["p3_escalated_failed"]["tasks"]}
-                   | {x["task_id"] for x in fails["plainly_wrong"]["candidates"]})
+                   | {x["task_id"] for k in ("candidates", "dismissed") for x in fails["plainly_wrong"][k]})
     code = {tid: {"buggy": tasks_meta[tid]["declaration"] + tasks_meta[tid]["buggy_solution"],
                   "reference": tasks_meta[tid]["declaration"] + tasks_meta[tid]["canonical_solution"]}
             for tid in gallery_ids if tid in tasks_meta}
@@ -420,15 +459,14 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
             "sandbox_timeout_display": f"{config['sandbox']['timeout_s']} s",
             "backends": {b: {"kind": v["kind"], "model_id": v["model_id"], "role": v.get("role"),
                              "runs_on": v.get("runs_on"), "price_per_mtok": v.get("price_per_mtok"),
-                             "price_display": (f"{fmt.usd(v['price_per_mtok']['input'])} in / "
-                                               f"{fmt.usd(v['price_per_mtok']['output'])} out per 1M tokens")
-                             if v.get("price_per_mtok") else "n/a",
+                             "price_display": _price_display(v["price_per_mtok"]) if v.get("price_per_mtok") else "n/a",
                              "limits": v.get("limits"),
                              "limits_display": (", ".join(f"{fmt.integer(x)} {k.upper()}" for k, x in v["limits"].items())
                                                 if v.get("limits") else "none (local)")}
                          for b, v in config.backends.items()},
             "policies": {pid: {"name": p.name, "description": p.description} for pid, p in policy_defs.POLICIES.items()},
-            "groq_sample_limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD",
+            "prices_as_of": str((config.get("pricing") or {}).get("as_of", "n/a")),
+            "groq_sample_limits_display": config["ratelimit"].get("published_sample", "n/a"),
         },
         "runs": [{"run_id": r.run_id, "policy": r.policy, "temperature": r.temperature, "rep": r.meta.get("rep", 0),
                   "tasks_completed": len(r.tasks), "tasks_expected": len(r.meta["task_ids"]),
@@ -437,6 +475,9 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
                   "primary": primary.get(r.policy) is r} for r in runs],
         "policies": pol,
         "paired": paired,
+        "repricing": repricing(runs, primary, config, B, level, seed),
+        "notices": annotations["notices"],
+        "n_runs_display": str(len(runs)),
         "tasks": grid,
         "failures": fails,
         "task_code": code,
@@ -460,9 +501,7 @@ def build_all(config: Config, repro_stats: dict | None = None, t_start: float | 
         "replay_seconds": rs.get("replay_seconds"),
         "total_seconds": round(elapsed, 1),
         "total_display": f"{elapsed:.0f} s" if elapsed >= 10 else f"{elapsed:.1f} s",
-        "api_calls": rs.get("api_calls", 0),
         "mismatches": rs.get("mismatches", []),
-        "verdict_changes": rs.get("verdict_changes", []),
         "from_replay": bool(repro_stats),
     }
     rj.parent.mkdir(parents=True, exist_ok=True)

@@ -98,6 +98,7 @@ generation:
   max_tokens:
     diagnose: 200
     patch: 1024
+    profile: 256            # also used by `make smoke`
   # Diagnose output is truncated to this many characters before it is
   # passed to the patch stage, to keep prompts short.
   diagnosis_max_chars: 800

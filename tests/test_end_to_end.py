@@ -34,12 +34,11 @@ def test_run_trace_replay_analyse(demo_config, tasks):
     assert res["cache_misses"] == 0
 
     # replay reproduces the exact call sequence with zero backend calls
-    from relay.cli import _final_attempts
+    from analysis.data import load_run
+    from relay.cli import compare_runs
     out = demo_config.path("repro_dir")
     run_policy(demo_config, "P3", sub, run_id="r004", replay=True, out_dir=out, quiet=True)
-    a = _final_attempts(demo_config.path("traces_dir") / "r004.jsonl")
-    b = _final_attempts(out / "r004.jsonl")
-    assert a == b
+    assert compare_runs(load_run(demo_config.path("traces_dir") / "r004.jsonl"), load_run(out / "r004.jsonl")) == []
 
     from analysis.build import build_all
     r = build_all(demo_config, quiet=True)
@@ -77,3 +76,59 @@ def test_interrupted_task_is_rerun_and_partial_lines_ignored(demo_config, tasks)
     TraceWriter(path).write(stray)
     run = load_run(path)
     assert run.discarded_partial == 1 and len(run.tasks) == 2
+
+
+@pytest.fixture
+def repro(demo_config, tasks):
+    """Run P1 on two tasks, let the test edit its trace, then run the real `repro` command."""
+    run_policy(demo_config, "P1", _subset(tasks, 2), quiet=True)
+    path = demo_config.path("traces_dir") / "r001.jsonl"
+
+    def go(change=lambda recs: recs):
+        recs = change([json.loads(line) for line in path.read_text().splitlines()])
+        path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+        from relay.cli import cmd_repro
+        return cmd_repro(None, demo_config)
+
+    return go
+
+
+def test_repro_accepts_an_honest_trace(repro):
+    assert repro() == 0
+
+
+def test_repro_does_not_depend_on_this_pythons_traceback_format(repro, monkeypatch):
+    from relay.sandbox import Sandbox
+    real = Sandbox.run
+
+    def other_python(self, code, task):
+        r = real(self, code, task)
+        r.stderr_tail = r.stderr_tail.replace("^", "").replace("~", "")
+        return r
+
+    monkeypatch.setattr(Sandbox, "run", other_python)
+    assert repro() == 0
+
+
+@pytest.mark.parametrize("tamper", ["tokens", "time", "verdict", "missing"])
+def test_repro_rejects_an_edited_trace(repro, tamper):
+    def change(recs):
+        call = next(r for r in recs if r["record"] == "call" and r["stage"] == "patch")
+        end = next(r for r in recs if r["record"] == "task_end" and r["task_id"] == call["task_id"])
+        last = [r for r in recs if r["record"] == "call" and r["task_id"] == call["task_id"]][-1]
+        if tamper == "tokens":
+            call["completion_tokens"] *= 2
+        elif tamper == "time":
+            call["total_ms"] += 1000
+        elif tamper == "verdict":
+            last["verify"]["passed"] = end["passed"] = not end["passed"]
+        else:
+            recs = [r for r in recs if r.get("task_id") != call["task_id"]]
+        return recs
+
+    assert repro(change) == 1
+
+
+def test_runs_started_together_get_their_own_ids(tmp_path):
+    from relay.runner import claim_run_id
+    assert [claim_run_id(tmp_path) for _ in range(3)] == ["r001", "r002", "r003"]

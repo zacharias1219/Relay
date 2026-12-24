@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-11-12T10:45:50+00:00",
+ "generated_at": "2026-12-24T13:38:38+00:00",
  "synthetic": false,
  "config": {
   "path": "config.yaml",
@@ -85,7 +85,8 @@
     "description": "no diagnosis; patch on local-small, verify, then escalate to groq-small, then groq-large"
    }
   },
-  "groq_sample_limits_display": "30 RPM, 1,000 RPD, 8,000 TPM, 200,000 TPD"
+  "prices_as_of": "n/a",
+  "groq_sample_limits_display": "n/a"
  },
  "runs": [
   {
@@ -1078,6 +1079,9 @@
    "dropped_resamples": 0
   }
  ],
+ "repricing": [],
+ "notices": [],
+ "n_runs_display": "4",
  "tasks": [
   {
    "task_id": "HumanEvalFix/4",
@@ -12599,22 +12603,234 @@
   "plainly_wrong": {
    "confirmed": [],
    "candidates": [],
+   "dismissed": [
+    {
+     "task_id": "HumanEvalFix/111",
+     "code_hash": "24a73435c1645272772e8f77afedfc9a9904613b1d47de9e42de0472461f6c15",
+     "policies": [
+      "P0"
+     ],
+     "checked": 15,
+     "disagreements": 2,
+     "display": "2/15",
+     "examples": [
+      {
+       "args": "(' t g',)",
+       "reference": "{'': 1, 't': 1, 'g': 1}",
+       "patch": "{'t': 1, 'g': 1}"
+      },
+      {
+       "args": "(' b c d g',)",
+       "reference": "{'': 1, 'b': 1, 'c': 1, 'd': 1, 'g': 1}",
+       "patch": "{'b': 1, 'c': 1, 'd': 1, 'g': 1}"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    },
+    {
+     "task_id": "HumanEvalFix/111",
+     "code_hash": "8574975b96dea55bead6384408c28fcc5d1bc929e7587ddc1ce1442df5c98945",
+     "policies": [
+      "P2"
+     ],
+     "checked": 15,
+     "disagreements": 2,
+     "display": "2/15",
+     "examples": [
+      {
+       "args": "(' t g',)",
+       "reference": "{'': 1, 't': 1, 'g': 1}",
+       "patch": "{'t': 1, 'g': 1}"
+      },
+      {
+       "args": "(' b c d g',)",
+       "reference": "{'': 1, 'b': 1, 'c': 1, 'd': 1, 'g': 1}",
+       "patch": "{'c': 1, 'b': 1, 'd': 1, 'g': 1}"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    },
+    {
+     "task_id": "HumanEvalFix/111",
+     "code_hash": "e6f9fb0767af2082e42fcdcc8d3f251e6337c1cd385c9f977a39db06422c8958",
+     "policies": [
+      "P1"
+     ],
+     "checked": 15,
+     "disagreements": 2,
+     "display": "2/15",
+     "examples": [
+      {
+       "args": "(' t g',)",
+       "reference": "{'': 1, 't': 1, 'g': 1}",
+       "patch": "{'t': 1, 'g': 1}"
+      },
+      {
+       "args": "(' b c d g',)",
+       "reference": "{'': 1, 'b': 1, 'c': 1, 'd': 1, 'g': 1}",
+       "patch": "{'b': 1, 'c': 1, 'd': 1, 'g': 1}"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed input has a leading space; spec says space-separated lowercase letters. The reference counts '' as a letter there; the patch is arguably more correct."
+    },
+    {
+     "task_id": "HumanEvalFix/129",
+     "code_hash": "15048488d25c3a459d317e98a128d16789ad3030d2fa8975afb49bc52bd750a6",
+     "policies": [
+      "P1"
+     ],
+     "checked": 33,
+     "disagreements": 2,
+     "display": "2/33",
+     "examples": [
+      {
+       "args": "([[6, 4, 13, 10], [5, 7, 12, 1], [3, 16, 11, 15]], 7)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1]",
+       "patch": "[1, 0, 1, 0, 1, 0, 1]"
+      },
+      {
+       "args": "([[12, 13, 10, 1], [9, 3, 15, 6], [5, 16, 14, 4]], 12)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10]",
+       "patch": "[1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    },
+    {
+     "task_id": "HumanEvalFix/129",
+     "code_hash": "52fdb3bb9052e84254067dc7a419b9476b1d6e7c8897f9511c4686e43cbed500",
+     "policies": [
+      "P3"
+     ],
+     "checked": 33,
+     "disagreements": 2,
+     "display": "2/33",
+     "examples": [
+      {
+       "args": "([[6, 4, 13, 10], [5, 7, 12, 1], [3, 16, 11, 15]], 7)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1]",
+       "patch": "[1, inf, 1, inf, 1, inf, 1]"
+      },
+      {
+       "args": "([[12, 13, 10, 1], [9, 3, 15, 6], [5, 16, 14, 4]], 12)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10]",
+       "patch": "[1, inf, 1, inf, 1, inf, 1, inf, 1, inf, 1, inf]"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    },
+    {
+     "task_id": "HumanEvalFix/129",
+     "code_hash": "f131fc3488f4aa1857cafb6979853efd4a8c5695af0f8b7a70f5588b8ca8282a",
+     "policies": [
+      "P2"
+     ],
+     "checked": 33,
+     "disagreements": 2,
+     "display": "2/33",
+     "examples": [
+      {
+       "args": "([[6, 4, 13, 10], [5, 7, 12, 1], [3, 16, 11, 15]], 7)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1]",
+       "patch": "[0, 0, 0, 0, 0, 0, 0]"
+      },
+      {
+       "args": "([[12, 13, 10, 1], [9, 3, 15, 6], [5, 16, 14, 4]], 12)",
+       "reference": "[1, 10, 1, 10, 1, 10, 1, 10, 1, 10, 1, 10]",
+       "patch": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed grid is 3x4; spec requires an N x N grid. Outside the domain."
+    },
+    {
+     "task_id": "HumanEvalFix/6",
+     "code_hash": "6cf3f9c8b5551a7858e9fc1b0d1612b88786e2cddcbc5face90e33c0c1f5145a",
+     "policies": [
+      "P2"
+     ],
+     "checked": 9,
+     "disagreements": 3,
+     "display": "3/9",
+     "examples": [
+      {
+       "args": "('))))((())(()((',)",
+       "reference": "[0]",
+       "patch": "[4]"
+      },
+      {
+       "args": "('))()())((( )( )))((( ))()((',)",
+       "reference": "[0, 0, 0, 0]",
+       "patch": "[3, 1, 3, 2]"
+      },
+      {
+       "args": "('))))(((( )))((( ))(( )(',)",
+       "reference": "[0, 0, 0, 0]",
+       "patch": "[4, 3, 2, 1]"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+    },
+    {
+     "task_id": "HumanEvalFix/6",
+     "code_hash": "a128cff6e2d37d267b31e299bed5b9a85b654c6a9c6a7a4835f62b8483378496",
+     "policies": [
+      "P1"
+     ],
+     "checked": 9,
+     "disagreements": 9,
+     "display": "9/9",
+     "examples": [
+      {
+       "args": "('()()) ((())) () ((())()())',)",
+       "reference": "[1, 3, 1, 3]",
+       "patch": "raise:ValueError"
+      },
+      {
+       "args": "('() (()) ((())) (((())))(',)",
+       "reference": "[1, 2, 3, 4]",
+       "patch": "raise:ValueError"
+      },
+      {
+       "args": "('))))((())(()((',)",
+       "reference": "[0]",
+       "patch": "raise:ValueError"
+      }
+     ],
+     "reviewer": "unknown",
+     "note": "Reviewed by Claude, 2026-11-12: perturbed strings have unbalanced parentheses; spec gives well-formed groups. Raising or returning other depths on malformed input is not a fix error."
+    }
+   ],
    "probed_patches": 96,
    "probed_display": "96"
   }
  },
  "task_code": {
-  "HumanEvalFix/87": {
-   "buggy": "def get_row(lst, x):\n    coords = [(j, i) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n",
-   "reference": "def get_row(lst, x):\n    coords = [(i, j) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n"
+  "HumanEvalFix/111": {
+   "buggy": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=1\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n",
+   "reference": "def histogram(test):\n    dict1={}\n    list1=test.split(\" \")\n    t=0\n\n    for i in list1:\n        if(list1.count(i)>t) and i!='':\n            t=list1.count(i)\n    if t>0:\n        for i in list1:\n            if(list1.count(i)==t):\n                \n                dict1[i]=t\n    return dict1\n"
+  },
+  "HumanEvalFix/6": {
+   "buggy": "from typing import List\n\n\ndef parse_nested_parens(paren_string: str) -> List[int]:\n    def parse_paren_group(s):\n        depth = 0\n        max_depth = 0\n        for c in s:\n            if c == '(':\n                depth += 1\n                max_depth = max(depth, max_depth)\n            else:\n                max_depth -= 1\n\n        return max_depth\n\n    return [parse_paren_group(x) for x in paren_string.split(' ') if x]\n",
+   "reference": "from typing import List\n\n\ndef parse_nested_parens(paren_string: str) -> List[int]:\n    def parse_paren_group(s):\n        depth = 0\n        max_depth = 0\n        for c in s:\n            if c == '(':\n                depth += 1\n                max_depth = max(depth, max_depth)\n            else:\n                depth -= 1\n\n        return max_depth\n\n    return [parse_paren_group(x) for x in paren_string.split(' ') if x]\n"
+  },
+  "HumanEvalFix/63": {
+   "buggy": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    if n == 2:\n        return 2\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n",
+   "reference": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 0\n    if n == 2:\n        return 1\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n"
   },
   "HumanEvalFix/129": {
    "buggy": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i][j])\n\n                if j != 0:\n                    temp.append(grid[i][j])\n\n                if i != n - 1:\n                    temp.append(grid[i][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n",
    "reference": "def minPath(grid, k):\n    n = len(grid)\n    val = n * n + 1\n    for i in range(n):\n        for j in range(n):\n            if grid[i][j] == 1:\n                temp = []\n                if i != 0:\n                    temp.append(grid[i - 1][j])\n\n                if j != 0:\n                    temp.append(grid[i][j - 1])\n\n                if i != n - 1:\n                    temp.append(grid[i + 1][j])\n\n                if j != n - 1:\n                    temp.append(grid[i][j + 1])\n\n                val = min(temp)\n\n    ans = []\n    for i in range(k):\n        if i % 2 == 0:\n            ans.append(1)\n        else:\n            ans.append(val)\n    return ans\n"
   },
-  "HumanEvalFix/63": {
-   "buggy": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 1\n    if n == 2:\n        return 2\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n",
-   "reference": "def fibfib(n: int):\n    if n == 0:\n        return 0\n    if n == 1:\n        return 0\n    if n == 2:\n        return 1\n    return fibfib(n - 1) + fibfib(n - 2) + fibfib(n - 3)\n"
+  "HumanEvalFix/87": {
+   "buggy": "def get_row(lst, x):\n    coords = [(j, i) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n",
+   "reference": "def get_row(lst, x):\n    coords = [(i, j) for i in range(len(lst)) for j in range(len(lst[i])) if lst[i][j] == x]\n    return sorted(sorted(coords, key=lambda x: x[1], reverse=True), key=lambda x: x[0])\n"
   }
  },
  "profile": [
@@ -12718,12 +12934,10 @@
  },
  "repro": {
   "command": "make repro",
-  "replay_seconds": 15.6,
-  "total_seconds": 23.4,
-  "total_display": "23 s",
-  "api_calls": 0,
+  "replay_seconds": 25.4,
+  "total_seconds": 35.9,
+  "total_display": "36 s",
   "mismatches": [],
-  "verdict_changes": [],
   "from_replay": true
  },
  "headline": [

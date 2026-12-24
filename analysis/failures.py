@@ -9,6 +9,7 @@ import yaml
 
 from analysis import fmt
 from analysis.data import Run, TaskRow
+from relay.tasks import task_number
 
 _EXC = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Exit|Interrupt))\b", re.MULTILINE)
 
@@ -24,7 +25,7 @@ def classify(verify: dict | None, call: dict | None = None) -> tuple[str, str]:
     if st == "no_code":
         return "no_code", "the reply had no Python code block (format failure or truncated output)"
     if st == "timeout":
-        return "timeout", "the patch ran past the 10 s limit (likely an infinite loop)"
+        return "timeout", "the patch ran past the time limit (likely an infinite loop)"
     err = verify.get("stderr_tail") or ""
     excs = _EXC.findall(err)
     exc = excs[-1] if excs else None
@@ -40,16 +41,9 @@ def classify(verify: dict | None, call: dict | None = None) -> tuple[str, str]:
 
 
 def load_annotations(path: Path) -> dict:
-    if not path.exists():
-        return {"failure_reasons": {}, "plainly_wrong": [], "dismissed": []}
-    d = yaml.safe_load(path.read_text()) or {}
-    d.setdefault("failure_reasons", {})
-    d.setdefault("plainly_wrong", [])
-    d.setdefault("dismissed", [])
-    d["failure_reasons"] = d["failure_reasons"] or {}
-    d["plainly_wrong"] = d["plainly_wrong"] or []
-    d["dismissed"] = d["dismissed"] or []
-    return d
+    d = (yaml.safe_load(path.read_text()) if path.exists() else None) or {}
+    return {"failure_reasons": d.get("failure_reasons") or {}, "plainly_wrong": d.get("plainly_wrong") or [],
+            "dismissed": d.get("dismissed") or [], "notices": d.get("notices") or []}
 
 
 def _task_cost_tokens(row: TaskRow) -> dict:
@@ -61,7 +55,7 @@ def gallery(primary: dict[str, Run], tasks_meta: dict[str, dict], baseline: str,
             probes: dict[tuple[str, str], dict]) -> dict:
     pids = list(primary)
     common = set.intersection(*(set(r.tasks) for r in primary.values())) if primary else set()
-    order = sorted(common, key=lambda s: int(s.split("/")[-1]))
+    order = sorted(common, key=task_number)
     reasons_override = annotations["failure_reasons"]
 
     def reason_for(tid: str, row: TaskRow) -> dict:
@@ -89,7 +83,7 @@ def gallery(primary: dict[str, Run], tasks_meta: dict[str, dict], baseline: str,
     p3 = []
     p3_tokens = p3_cost = 0
     if "P3" in primary:
-        for tid in sorted(primary["P3"].tasks, key=lambda s: int(s.split("/")[-1])):
+        for tid in sorted(primary["P3"].tasks, key=task_number):
             row = primary["P3"].tasks[tid]
             if row.escalated and not row.passed:
                 esc_calls = [c for c in row.patch_calls[1:]]
@@ -141,18 +135,23 @@ def gallery(primary: dict[str, Run], tasks_meta: dict[str, dict], baseline: str,
     for item in annotations["plainly_wrong"]:
         confirmed.append({"task_id": item.get("task_id"), "policy": item.get("policy"),
                           "note": item.get("note", ""), "code_hash": item.get("code_hash")})
-    dismissed = {(d.get("task_id"), d.get("code_hash")) for d in annotations["dismissed"]}
-    candidates = []
+    dismissals = {(d.get("task_id"), d.get("code_hash")): d for d in annotations["dismissed"]}
+    candidates, dismissed = [], []
     for (tid, code_hash), res in sorted(probes.items()):
-        if not res or res.get("disagreements", 0) == 0 or (tid, code_hash) in dismissed:
+        if not res or res.get("disagreements", 0) == 0:
             continue
         pols = sorted(p for p in pids if tid in primary[p].tasks and
                       (primary[p].tasks[tid].final_verify or {}).get("code_hash") == code_hash
                       and primary[p].tasks[tid].passed)
-        candidates.append({"task_id": tid, "code_hash": code_hash, "policies": pols,
-                           "checked": res["checked"], "disagreements": res["disagreements"],
-                           "display": f"{res['disagreements']}/{res['checked']}",
-                           "examples": res.get("examples", [])})
+        item = {"task_id": tid, "code_hash": code_hash, "policies": pols,
+                "checked": res["checked"], "disagreements": res["disagreements"],
+                "display": f"{res['disagreements']}/{res['checked']}",
+                "examples": res.get("examples", [])}
+        d = dismissals.get((tid, code_hash))
+        if d:  # still reported: a dismissal is a claim the reader should be able to check
+            dismissed.append({**item, "reviewer": d.get("reviewer", "unknown"), "note": d.get("note", "")})
+        else:
+            candidates.append(item)
     probed = len([r for r in probes.values() if r])
 
     return {
@@ -161,6 +160,7 @@ def gallery(primary: dict[str, Run], tasks_meta: dict[str, dict], baseline: str,
                                 "cost": p3_cost, "cost_display": fmt.usd(p3_cost), "count": len(p3)},
         "small_beats_large": small_beats_large,
         "routing_losses": losses,
-        "plainly_wrong": {"confirmed": confirmed, "candidates": candidates, "probed_patches": probed,
+        "plainly_wrong": {"confirmed": confirmed, "candidates": candidates, "dismissed": dismissed,
+                          "probed_patches": probed,
                           "probed_display": fmt.integer(probed)},
     }

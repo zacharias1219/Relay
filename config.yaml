@@ -46,7 +46,7 @@ backends:
     gguf_sha256: 509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c
     price_per_mtok: { input: 0.0, output: 0.0 }
     timeout_s: 300
-  # Groq's current free-tier models are the two GPT-OSS reasoning models.
+  # Both Groq backends are GPT-OSS reasoning models: two sizes of one family.
   # Reasoning tokens are billed as completion tokens AND count against
   # max_tokens, so these backends get bigger budgets than the local model;
   # a reply cut off mid-reasoning is traced with finish_reason "length".

@@ -97,3 +97,6 @@ it had made every call it needed.
     changed on about 2026-12-01. The November figures are unchanged.
   - The noise runs were not made. They need about 490 Groq requests, 284
     of them on the 120B: three days at the current 100 a day per model.
+  - The 2026-11-12 entry says Groq's free tier offers only GPT-OSS. That was
+    wrong: the account also listed qwen/qwen3.8-27b. The choice of models
+    stands; P0 against P1 compares two sizes of one family.

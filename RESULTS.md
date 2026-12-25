@@ -10,7 +10,7 @@ page, run `make serve` and open http://localhost:8000/replay/
 > into patch prompts: 45 of P0's 91 calls, 21 of 89 for P1, 22 of 88 for P2,
 > none for P3. No stored verdict is wrong, but the baseline was hit hardest.
 > The bug is fixed and a clean rerun is under way in `rerun/`. P1 and P2 are
-> done and match this run: 38/40 each. P0 has solved 26 of its first 27
+> done and match this run: 38/40 each. P0 has solved 27 of its first 28
 > tasks and is waiting for Groq's request quota to refill.
 
 ## Findings

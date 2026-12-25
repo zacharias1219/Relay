@@ -34,4 +34,4 @@
 
 ## Passes the tests but plainly wrong
 
-- candidate: HumanEvalFix/63 (P0, P1, P2, P3): disagrees with the reference on 1/12 perturbed inputs
+- none found among 40 probed passing patches
